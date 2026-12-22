@@ -472,3 +472,8 @@ public:
 };
 AudioProcessorEditor* Piano::createEditor() { return new Panel(*this); }
 AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new Piano; }
+
+// Called only by the standalone message thread on controller removal.
+void pureKeysMidiDisconnected(juce::AudioProcessor* processor) noexcept {
+    if(auto* piano=dynamic_cast<Piano*>(processor)) piano->silence.store(1);
+}
