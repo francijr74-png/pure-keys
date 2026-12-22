@@ -5,92 +5,169 @@
 #include <cstdint>
 
 namespace pure {
+// Original, note-following worship pads. Two band-limited wave layers per
+// style and key; all tables are prepared off the audio thread.
 class PadEngine {
 public:
     enum class Style { glory, heaven, presence, majesty, eternal };
 private:
+    static constexpr int size=512, keys=88, styles=5;
+    using Table=std::array<float,size+1>;
+    struct Timbre {
+        float attack, release, detune, motionHz, motion, layer, ratio, loudness;
+    };
+    static constexpr Timbre timbres[styles]={
+        {.26f,1.55f,.0030f,.16f,.06f,.44f,1.f,.115f}, // warm analog
+        {.82f,2.80f,.0020f,.21f,.20f,.74f,2.f,.100f}, // luminous octave
+        {.56f,2.10f,.0014f,.55f,.08f,.48f,1.f,.110f}, // breathy vowel
+        {.38f,2.45f,.0050f,.12f,.11f,.72f,1.f,.110f}, // wide strings/saw
+        {1.15f,3.25f,.0018f,.09f,.18f,.46f,.5f,.108f} // deep atmospheric
+    };
     struct Voice {
         bool active{}, held{};
-        int key{}, channel{};
+        int key{}, channel{}, style{};
         uint64_t age{};
-        float phase{}, drift{}, step{}, env{}, velocity{};
-        Style style{};
+        float phase{}, left{}, right{}, drift{}, step{}, stepL{}, stepR{}, driftStep{};
+        float env{}, velocity{}, attackStep{}, releaseStep{};
     };
     std::array<Voice,64> voices{};
-    std::array<float,2049> wave{};
+    std::array<std::array<std::array<Table,2>,keys>,styles> waves{};
+    Table sine{};
     std::array<bool,16> pedal{};
     double rate=48000;
     uint64_t clock{};
-    float gain{};
+    float gain{}, gainSmooth{};
     static float wrap(float x) noexcept { return x-std::floor(x); }
-    float osc(float phase) const noexcept {
-        float p=wrap(phase)*2048.f;
-        int i=std::min(2047,int(p));
-        return wave[i]+(p-i)*(wave[i+1]-wave[i]);
+    static float read(const Table& t,float phase) noexcept {
+        float p=phase*size;
+        const int i=std::min(size-1,int(p));
+        return t[i]+(p-i)*(t[i+1]-t[i]);
+    }
+    static float formant(float hz,float center,float width) noexcept {
+        float d=(hz-center)/width;
+        return std::exp(-.5f*d*d);
+    }
+    static float harmonic(int s,int layer,int h,float hz) noexcept {
+        const float n=float(h);
+        switch(s) {
+            case 0: // Analog warmth: rounded, gently detuned saw/triangle.
+                if(layer==0) return h==1 ? 1.f : .72f/std::pow(n,1.65f);
+                return h%2 ? 1.f/(n*n) : .08f/(n*n);
+            case 1: // Celestial shimmer: fundamental plus a glassy octave layer.
+                if(layer==0) return h==1 ? 1.f : h==2 ? .28f : .035f/n;
+                return h==1 ? .85f : h==2 ? .52f : h==3 ? .22f : h==4 ? .18f : .018f/n;
+            case 2: { // Vocal synthesis: vowel-like formants follow actual pitch.
+                const float a=formant(hz,layer==0?520.f:690.f,180.f);
+                const float b=formant(hz,layer==0?1150.f:1450.f,310.f);
+                const float c=formant(hz,2450.f,490.f);
+                return (h==1?.38f:0.f)+(1.0f*a+.55f*b+.09f*c)/std::sqrt(n);
+            }
+            case 3: // Anthem: broad, band-limited bowed/saw ensemble.
+                return (layer==0 ? 1.f : (h%2 ? .95f : .55f))/std::pow(n,layer==0?1.08f:1.25f);
+            default: // Dark, spacious bed with restrained upper harmonics.
+                if(layer==0) return h==1?1.f:h==2?.08f:h==3?.035f:0.f;
+                return h==1?1.f:h==2?.12f:h==3?.025f:0.f;
+        }
+    }
+    void buildTable(Table& table,int style,int layer,float hz) noexcept {
+        table.fill(0.f);
+        // Leave room for stereo detuning; cap harmonics above Nyquist.
+        const int limit=std::clamp(int(rate*.43/hz),0,24);
+        for(int h=1;h<=limit;++h) {
+            const float weight=harmonic(style,layer,h,h*hz);
+            // Slightly different phase for the vocal and shimmer overtones.
+            const int offset=(style==1 || style==2) && h>1 ? (h*37)%size : 0;
+            for(int i=0;i<size;++i)
+                table[i]+=weight*sine[(i*h+offset)%size];
+        }
+        // Normalize energy (not peak) for consistent perceived pad levels.
+        // Leave a silent table silent at extreme registers.
+        float power=0;
+        for(int i=0;i<size;++i) power+=table[i]*table[i];
+        const float rms=std::sqrt(power/size);
+        if(rms>.0001f) for(int i=0;i<size;++i) table[i]*=.57f/rms;
+        table[size]=table[0];
     }
 public:
     void prepare(double hz) noexcept {
         rate=std::max(1.,hz);
-        for(int i=0;i<=2048;++i) wave[i]=float(std::sin(i*6.283185307179586/2048));
+        for(int i=0;i<=size;++i) sine[i]=float(std::sin(i*6.283185307179586/size));
+        gainSmooth=float(1-std::exp(-1/(rate*.045)));
+        for(int s=0;s<styles;++s) for(int key=0;key<keys;++key) {
+            const float f=float(440*std::exp2((key+21-69)/12.));
+            buildTable(waves[s][key][0],s,0,f);
+            buildTable(waves[s][key][1],s,1,f*timbres[s].ratio);
+        }
         panic();
     }
-    void panic() noexcept { voices={}; pedal={}; gain=0; clock=0; }
+    void panic() noexcept {voices={};pedal={};gain=0;clock=0;}
+    int active() const noexcept {
+        int n=0;for(const auto& v:voices)n+=v.active;return n;
+    }
     void midi(int status,int key,int value,Style style=Style::glory) noexcept {
-        int ch=status&15, type=status&240;
-        if(value<0 || value>127) return;
+        int ch=status&15,type=status&240;
+        if(value<0||value>127) return;
         if(type==176) {
-            if(key==64 || key==121) pedal[ch]=key==64 && value>=64;
-            if(key==120 || key==123) {
+            if(key==64||key==121) pedal[ch]=key==64 && value>=64;
+            if(key==120||key==123) {
                 pedal[ch]=false;
                 for(auto& v:voices) if(v.channel==ch) {
-                    v.held=false;
-                    if(key==120) v={};
+                    v.held=false;if(key==120)v={};
                 }
             }
             return;
         }
-        if(key<21 || key>108) return;
-        if(type==128 || (type==144 && !value)) {
-            for(auto& v:voices) if(v.active && v.key==key && v.channel==ch) v.held=false;
+        if(key<21||key>108) return;
+        if(type==128||(type==144&&!value)) {
+            for(auto& v:voices) if(v.active&&v.key==key&&v.channel==ch)v.held=false;
         } else if(type==144) {
             Voice* slot=&voices[0];
             for(auto& v:voices) {
-                if(!v.active) { slot=&v; break; }
-                if((!v.held && slot->held) || (v.held==slot->held && v.age<slot->age)) slot=&v;
+                if(!v.active){slot=&v;break;}
+                if((!v.held&&slot->held)||(v.held==slot->held&&
+                    (v.env<slot->env||(v.env==slot->env&&v.age<slot->age))))slot=&v;
             }
-            *slot={true,true,key,ch,++clock,0.f,0.f,float(440*std::exp2((key-69)/12.)/rate),0.f,std::sqrt(value/127.f),style};
+            const int s=std::clamp(int(style),0,styles-1);
+            const auto& t=timbres[s];
+            const float step=float(440*std::exp2((key-69)/12.)/rate);
+            // Reduce octave reinforcement on the very bottom notes.
+            const float phase=float((key*17+int(clock%31))%97)/97.f;
+            const float lowGuard=(s==4 && key<36)? .5f:1.f;
+            *slot={true,true,key,ch,s,++clock,phase,phase,wrap(phase+.23f),phase,
+                step,step*t.ratio*(1-t.detune),step*t.ratio*(1+t.detune),
+                float(t.motionHz/rate),0,
+                std::sqrt(value/127.f)*lowGuard,float(1/(rate*t.attack)),float(1/(rate*t.release))};
         }
     }
-    // Additive stereo output; fixed storage, no allocations or locks in render.
+    // Adds to the already rendered keyboard audio. No file access or allocation.
     void render(float* l,float* r,int frames,float level) noexcept {
-        constexpr float rise[]={.26f,.55f,.65f,.35f,.95f};
-        constexpr float fall[]={1.4f,2.1f,1.7f,2.4f,3.f};
-        constexpr float octave[]={.22f,.42f,.10f,.25f,.32f};
-        constexpr float fifth[]={.10f,.18f,.04f,.20f,.16f};
-        float smooth=float(1-std::exp(-1/(rate*.04)));
         level=std::clamp(level,0.f,1.f);
+        if(active()==0) { gain=level; return; }
         for(int i=0;i<frames;++i) {
-            gain+=smooth*(level-gain);
+            gain+=gainSmooth*(level-gain);
             float a=0,b=0;
             for(auto& v:voices) {
                 if(!v.active) continue;
-                int s=int(v.style);
-                bool held=v.held || pedal[v.channel];
-                v.env=std::clamp(v.env+float(held ? 1/(rate*rise[s]) : -1/(rate*fall[s])),0.f,1.f);
-                if(!held && v.env<=0) { v={}; continue; }
+                const auto& t=timbres[v.style];
+                const bool held=v.held||pedal[v.channel];
+                v.env=std::clamp(v.env+(held?v.attackStep:-v.releaseStep),0.f,1.f);
+                if(!held&&v.env<=0){v={};continue;}
+                const float env=v.env*v.env*(3-2*v.env);
+                v.drift=wrap(v.drift+v.driftStep);
+                const float motion=read(sine,v.drift)*t.motion;
                 v.phase=wrap(v.phase+v.step);
-                v.drift=wrap(v.drift+float((.12+.04*s)/rate));
-                float mod=osc(v.drift);
-                float p=v.phase;
-                float core=osc(p);
-                float upper=v.step*2<.45f ? octave[s]*osc(2*p) : 0.f;
-                float harmonic=v.step*3<.45f ? fifth[s]*osc(3*p) : 0.f;
-                float width=.035f+.015f*s;
-                float amp=.085f*v.env*v.velocity;
-                a+=amp*(core+upper+harmonic+.35f*osc(p+width*mod));
-                b+=amp*(core+upper+harmonic+.35f*osc(p-width*mod));
+                v.left=wrap(v.left+v.stepL*(1+.0012f*motion));
+                v.right=wrap(v.right+v.stepR*(1-.0012f*motion));
+                const auto& w=waves[v.style][v.key-21];
+                const float dry=read(w[0],v.phase);
+                // Shimmer blooms after the fundamental; the other styles maintain their layer.
+                const float blend=t.layer*(v.style==1 ? .18f+.82f*env : 1.f);
+                const float amp=t.loudness*env*v.velocity;
+                a+=amp*(dry+blend*(1+motion)*read(w[1],v.left));
+                b+=amp*(dry+blend*(1-motion)*read(w[1],v.right));
             }
-            l[i]+=gain*a/(1+.9f*std::abs(a)); r[i]+=gain*b/(1+.9f*std::abs(b));
+            // Soft-bound the pad bus, independently of piano/EP transients.
+            l[i]+=gain*a/(1+.85f*std::abs(a));r[i]+=gain*b/(1+.85f*std::abs(b));
         }
     }
 };

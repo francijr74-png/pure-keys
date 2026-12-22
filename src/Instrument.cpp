@@ -9,22 +9,22 @@
 struct Patch { const char* name; float values[3]; float curve, resonance; pure::Arrangement parts{}; int eq=5; const char* description=""; int padStyle=0; int tineStyle=-1; };
 constexpr Patch patches[]{
     {"Pure Grand",{.5f,.12f,0},1.f,1.f},
-    {"Glory Grand",{.31f,.44f,.19f},1.13f,1.3f},
-    {"Intimate",{.18f,.19f,0},1.48f,.72f},
-    {"Presence",{.43f,.62f,.76f},1.07f,1.45f},
-    {"Majesty",{.76f,.24f,.06f},.79f,.88f},
+    {"Glory Grand",{.31f,.44f,.35f},1.13f,1.3f,{},1,"Warm piano / Analog bed",0},
+    {"Intimate",{.18f,.25f,.16f},1.48f,.72f,{},2,"Soft piano / Vocal atmosphere",2},
+    {"Presence",{.43f,.62f,.58f},1.07f,1.45f,{},3,"Piano / Luminous shimmer",1},
+    {"Majesty",{.76f,.24f,.28f},.79f,.88f,{},4,"Bright piano / Anthem pad",3},
     {"Pure Strings",{.46f,.52f,0},1,0,{0,3,1,.002f,.15f,5,false},5,"Full ensemble  /  Arco vibrato"},
     {"Chamber Strings",{.52f,.23f,0},1.22f,0,{1,3,.92f,.055f,.11f,3,false},5,"Cellos, violas and violins  /  Close room"},
     {"Warm Strings",{.28f,.41f,0},1.09f,0,{1,2,.97f,.19f,.23f,10,false},1,"Cellos and violas  /  Warm sustain"},
     {"High Strings",{.61f,.46f,0},1.04f,0,{2,3,.91f,.11f,.18f,9,false},5,"Violas and violins  /  Upper voices"},
     {"Low Strings",{.39f,.32f,0},.92f,0,{0,1,.94f,.075f,.17f,8,false},2,"Contrabass and cellos  /  Low register"},
     {"Cinematic Strings",{.55f,.62f,0},.85f,0,{0,3,.79f,.16f,.3f,7,false,.54f},4,"Full ensemble  /  Octave layers"},
-    {"Glory Strings",{.32f,.56f,.59f},1.06f,0,{0,3,.86f,.24f,.29f,8,false},1,"Warm ensemble  /  Worship pad"},
-    {"Heaven Strings",{.65f,.78f,.82f},1.18f,0,{1,3,.76f,.4f,.38f,8,false,.32f},3,"Airy strings  /  Octaves and pad"},
+    {"Glory Strings",{.32f,.56f,.59f},1.06f,0,{0,3,.86f,.24f,.29f,8,false},1,"Warm ensemble  /  Worship pad",0},
+    {"Heaven Strings",{.65f,.78f,.82f},1.18f,0,{1,3,.76f,.4f,.38f,8,false,.32f},3,"Airy strings  /  Octaves and pad",1},
     {"Pure Grand + Strings",{.5f,.26f,0},1,1,{0,3,.35f,.28f,.2f,6,true},0,"Natural piano  /  Full strings"},
     {"Glory Grand + Strings",{.31f,.48f,.19f},1.13f,1.3f,{0,3,.49f,.34f,.28f,8,true},1,"Warm piano  /  Strings and pad"},
-    {"Intimate Piano + Strings",{.21f,.28f,0},1.48f,.72f,{1,2,.27f,.43f,.19f,9,true},2,"Soft piano  /  Cellos and violas"},
-    {"Majesty Piano + Strings",{.74f,.31f,.06f},.79f,.88f,{0,3,.32f,.13f,.18f,6,true,.28f},4,"Bright piano  /  Octave strings"},
+    {"Intimate Piano + Strings",{.21f,.28f,0},1.48f,.72f,{1,2,.27f,.43f,.19f,9,true},2,"Soft piano  /  Cellos and violas",2},
+    {"Majesty Piano + Strings",{.74f,.31f,.06f},.79f,.88f,{0,3,.32f,.13f,.18f,6,true,.28f},4,"Bright piano  /  Octave strings",3},
     {"Glory Worship",{0.31f,0.55f,0.65f},1.f,1.f,{0,3,0.48f,.3f,.35f,8,true},5,"Piano / Ambient layers",0},
     {"Heaven Worship",{0.50f,0.72f,0.70f},1.f,1.f,{2,3,0.35f,.3f,.35f,8,true},5,"Piano / Ambient layers",1},
     {"Intimate Worship",{0.18f,0.40f,0.45f},1.f,1.f,{1,2,0.28f,.3f,.35f,8,true},5,"Piano / Ambient layers",2},
@@ -37,11 +37,11 @@ constexpr Patch patches[]{
     {"Prayer Room",{0.18f,0.65f,0.65f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,true},5,"Piano / Ambient layers",4},
     {"Altar Call",{0.50f,0.50f,0.50f},1.f,1.f,{1,2,0.35f,.3f,.35f,8,true},5,"Piano / Ambient layers",2},
     {"Worship Cinematic",{0.76f,0.70f,0.75f},1.f,1.f,{0,3,0.45f,.3f,.35f,8,true},5,"Piano / Ambient layers",4},
-    {"Glory Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",0},
-    {"Heaven Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",1},
-    {"Presence Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",2},
-    {"Majesty Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",3},
-    {"Eternal Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",4},
+    {"Glory Pad",{.38f,.47f,.92f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Warm analog / Rounded foundational bed",0},
+    {"Heaven Pad",{.65f,.66f,.87f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Luminous octave / Glassy shimmer",1},
+    {"Presence Pad",{.50f,.58f,.90f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Vocal formants / Soft choir-like texture",2},
+    {"Majesty Pad",{.62f,.44f,.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Wide synth strings / Anthem swell",3},
+    {"Eternal Pad",{.31f,.74f,.89f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Dark ambient / Slow sub-octave bed",4},
     {"Red Concert",{.62f,.18f,0},.91f,1.1f,{},0,"Salamander grand / Balanced stage voicing"},
     {"Red Royal",{.36f,.36f,.12f},1.12f,1.3f,{},1,"Salamander grand / Warm concert voicing"},
     {"Red Velvet",{.21f,.19f,0},1.35f,.8f,{},2,"Salamander grand / Soft ballad voicing"},
@@ -453,7 +453,7 @@ public:
         g.setFont(FontOptions(Font::getDefaultSerifFontName(),shown>=13 ? 35.f : shown>=5 ? 46.f : 58.f,Font::plain));
         g.setColour(Colour(red ? 0xffffe7e9 : shown>=11 ? 0xffe0ebf7 : 0xfffff5e6));
         g.drawText(patches[shown].name,46,133,420,73,Justification::centredLeft);
-        text(shown>=5 ? String(patches[shown].description) : piano.synthetic ? "Synthetic Test  /  Generated tones" :
+        text(shown>=5 ? String(patches[shown].description) : piano.synthetic ? "Synthetic Test  /  Generated tones" : shown>0 ? String(patches[shown].description) :
              String(int(piano.bank->size())) + " samples  /  Local library",49,209,400,18,muted);
         for (int i=0;i<5;++i) {
             if (!knobs[i].isVisible()) continue;
