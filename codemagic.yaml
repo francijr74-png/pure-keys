@@ -1,0 +1,49 @@
+workflows:
+  pure-keys-monterey-arm64:
+    name: PURE KEYS Monterey Apple Silicon release
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: 16.4
+    scripts:
+      - name: Build native ARM64 standalone, AU and VST3 for macOS 12
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          if ! command -v cmake >/dev/null; then
+            python3 -m venv .build-tools
+            .build-tools/bin/python -m pip install "cmake==3.31.6"
+            export PATH="$CM_BUILD_DIR/.build-tools/bin:$PATH"
+          fi
+          cmake --version
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_OSX_ARCHITECTURES=arm64
+          cmake --build build --parallel 2
+          ctest --test-dir build --output-on-failure
+          build/instrument_tests "$CM_BUILD_DIR/build/PureKeys_artefacts/Release/PureKeys.png"
+      - name: Verify package, architecture, minimum OS and native Audio Unit
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/build/PureKeys_artefacts/Release"
+          cp "$CM_BUILD_DIR/scripts/Install-Salamander.command" "$CM_BUILD_DIR/scripts/Install-Upright.command" "$CM_BUILD_DIR/THIRD_PARTY.md" .
+          app="Standalone/Pure Keys.app"
+          icon=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "$app/Contents/Info.plist")
+          test -f "$app/Contents/Resources/$icon" || test -f "$app/Contents/Resources/$icon.icns"
+          for item in Standalone/*.app AU/*.component VST3/*.vst3; do
+            binary="$item/Contents/MacOS/Pure Keys"
+            test -f "$binary"
+            lipo "$binary" -verify_arch arm64
+            otool -l "$binary" | awk '/ minos / {print; split($2,v,"."); if(v[1]>12 || (v[1]==12 && v[2]>0)) bad=1; found=1} END {exit (bad || !found)}'
+            codesign --force --deep --sign - "$item"
+            codesign --verify --deep --strict "$item"
+          done
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          cp -R AU/*.component "$HOME/Library/Audio/Plug-Ins/Components/"
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumu PkAl Pkey
+          tar -czf "$CM_BUILD_DIR/PureKeys-monterey-arm64.tar.gz" Standalone AU VST3 PureKeys.png Install-Salamander.command Install-Upright.command THIRD_PARTY.md
+          tar -tzf "$CM_BUILD_DIR/PureKeys-monterey-arm64.tar.gz" >/dev/null
+    artifacts:
+      - PureKeys-monterey-arm64.tar.gz
+      - build/PureKeys_artefacts/Release/PureKeys.png
