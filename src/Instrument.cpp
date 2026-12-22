@@ -4,13 +4,13 @@
 #include "Effects.h"
 #include "KnobLook.h"
 
-struct Patch { const char* name; float values[3]; };
+struct Patch { const char* name; float values[3]; float curve, resonance; };
 constexpr Patch patches[]{
-    {"Pure Grand",{.5f,.12f,0}},
-    {"Glory Grand",{.34f,.42f,.16f}},
-    {"Intimate",{.16f,.22f,0}},
-    {"Presence",{.44f,.56f,.68f}},
-    {"Majesty",{.83f,.28f,.08f}}
+    {"Pure Grand",{.5f,.12f,0},1.f,1.f},
+    {"Glory Grand",{.31f,.44f,.19f},1.13f,1.3f},
+    {"Intimate",{.18f,.19f,0},1.48f,.72f},
+    {"Presence",{.43f,.62f,.76f},1.07f,1.45f},
+    {"Majesty",{.76f,.24f,.06f},.79f,.88f}
 };
 
 using namespace juce;
@@ -19,7 +19,7 @@ static_assert(std::atomic<int>::is_always_lock_free && std::atomic<float>::is_al
 class Piano final : public AudioProcessor, private MidiKeyboardStateListener {
 public:
     pure::Engine engine;
-    std::vector<pure::Sample> bank;
+    std::shared_ptr<const pure::Bank> bank;
     bool synthetic{};
     AudioParameterFloat *level, *tone, *reverb, *pad;
     Effects effects;
@@ -43,9 +43,9 @@ public:
         addParameter(tone = new AudioParameterFloat(ParameterID{"tone",2},"Tone",0.f,1.f,.5f));
         addParameter(reverb = new AudioParameterFloat(ParameterID{"reverb",2},"Reverb",0.f,1.f,.12f));
         addParameter(pad = new AudioParameterFloat(ParameterID{"pad",2},"Pad",0.f,1.f,0.f));
-        bank = pure::load(File::getSpecialLocation(File::userMusicDirectory).getChildFile("Pure Keys/Samples"));
-        synthetic = bank.empty();
-        if (synthetic) bank = pure::fixture();
+        bank = pure::library();
+        synthetic = bank->empty();
+        if (synthetic) bank = std::make_shared<const pure::Bank>(pure::fixture());
         keyboard.addListener(this);
     }
     ~Piano() override { keyboard.removeListener(this); }
@@ -57,7 +57,7 @@ public:
         if (n>=21 && n<=108) keys[n-21].store(0);
     }
     void prepareToPlay(double hz,int) override {
-        engine.prepare(bank,hz,1);
+        engine.prepare(*bank,hz,1);
         effects.prepare(hz,tone->get(),reverb->get(),level->get());
         std::fill_n(previous,88,0);
     }
@@ -68,9 +68,16 @@ public:
             effects.reset();
         }
         if (audio.getNumChannels()<2) { audio.clear(); events.clear(); return; }
+        const auto& patch=patches[selected.load()];
+        engine.setResonance(patch.resonance);
+        auto send=[&](int status,int key,int value) {
+            if ((status&240)==144 && value>0)
+                value=jlimit(1,127,roundToInt(127.f*std::pow(value/127.f,patch.curve)));
+            engine.midi(status,key,value);
+        };
         for (int i=0;i<88;++i) {
             int v = keys[i].load();
-            if (v != previous[i]) engine.midi(0x9f,i+21,v);
+            if (v != previous[i]) send(0x9f,i+21,v);
             previous[i] = v;
         }
         int cursor = 0;
@@ -84,7 +91,7 @@ public:
         for (auto event : events) {
             if (event.numBytes != 3) continue;
             until(jlimit(0,audio.getNumSamples(),event.samplePosition));
-            engine.midi(event.data[0],event.data[1],event.data[2]);
+            send(event.data[0],event.data[1],event.data[2]);
         }
         until(audio.getNumSamples());
         effects.process(audio.getWritePointer(0),audio.getWritePointer(1),audio.getNumSamples(),
@@ -266,7 +273,7 @@ public:
         g.setColour(Colour(0xfffff5e6));
         g.drawText(patches[shown].name,46,133,420,73,Justification::centredLeft);
         text(piano.synthetic ? "Synthetic Test  /  Generated tones" :
-             String(int(piano.bank.size())) + " WAV files  /  Local library",49,209,400,18,muted);
+             String(int(piano.bank->size())) + " samples  /  Local library",49,209,400,18,muted);
         for (int i=0;i<4;++i) {
             int x=34+i*186;
             g.setFont(FontOptions(15.f));

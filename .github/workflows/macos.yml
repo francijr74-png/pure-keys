@@ -18,10 +18,11 @@ jobs:
       - name: Preserve bundle contents and permissions
         run: |
           cd build/PureKeys_artefacts/Release
+          cp "$GITHUB_WORKSPACE/scripts/Install-Salamander.command" "$GITHUB_WORKSPACE/THIRD_PARTY.md" .
           for item in Standalone/*.app AU/*.component VST3/*.vst3; do
             lipo -verify_arch arm64 "$item/Contents/MacOS/Pure Keys"
           done
-          tar -czf "$GITHUB_WORKSPACE/PureKeys-arm64.tar.gz" Standalone AU VST3 PureKeys.png
+          tar -czf "$GITHUB_WORKSPACE/PureKeys-arm64.tar.gz" Standalone AU VST3 PureKeys.png Install-Salamander.command THIRD_PARTY.md
       - uses: actions/upload-artifact@v4
         with:
           name: PureKeys-arm64

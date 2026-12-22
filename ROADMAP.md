@@ -6,7 +6,7 @@ Validate the three macOS bundles, Logic AU discovery, a VST3 host, MIDI devices 
 
 ## Acoustic piano
 
-Audit the chosen Salamander package, verify tuning and velocity boundaries against its SFZ and listen across every key. Add shared sample storage, background loading and bounded disk streaming for the full library. Improve interpolation, layer transitions, velocity curves, release samples, sympathetic resonance and pedal noise. Test in offline DAW renders and disconnected standalone sessions.
+Verify tuning and listen across every key. Add background loading and bounded disk streaming for the full library. Improve interpolation, layer transitions, velocity curves, release samples, sympathetic resonance and pedal noise. Test in offline DAW renders and disconnected standalone sessions.
 
 ## Studio and worship
 

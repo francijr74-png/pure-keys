@@ -54,5 +54,36 @@ int main() {
     CHECK(std::abs(a[1]/a[0]-5)<.0001f);
     for(int i=0;i<320;++i) block();
     CHECK(!e.active());
+    // Exercise every attack layer with a distinct identification level.
+    std::vector<Sample> layers;
+    for(int layer=1;layer<=16;++layer) {
+        Sample sample{60,layer,48000,std::vector<float>(48000,layer/16.f),
+                      std::vector<float>(48000,layer/16.f)};
+        sample.compact();
+        layers.push_back(std::move(sample));
+    }
+    for(int layer=1;layer<=16;++layer) {
+        e.prepare(layers,48000,1);
+        int velocity=layer*8-4;
+        e.midi(144,60,velocity);
+        block();
+        CHECK(std::abs(a[255]-.18f*velocity/127*layer/16)<.00001f);
+    }
+    layers.push_back(layers.front());
+    layers.back().kind=Sample::Kind::release;
+    layers.push_back(layers.front());
+    layers.back().kind=Sample::Kind::harmonic;
+    layers.back().layer=3;
+    e.prepare(layers,48000,1);
+    e.midi(176,64,127);
+    e.midi(144,60,120);
+    CHECK(e.active()==2);
+    block();
+    e.midi(128,60,0);
+    CHECK(e.active()==3);
+    e.midi(176,64,0);
+    e.panic();
+    block();
+    CHECK(e.active()==0 && a[255]==0);
     std::cout<<"All engine checks passed\n";
 }

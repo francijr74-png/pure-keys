@@ -6,9 +6,9 @@ The [FreePats catalog](https://freepats.zenvoid.org/Piano/acoustic-grand-piano.h
 
 For distributions containing the recordings, include credit with the library and in product notices. Preserve supplied notices, identify changes and link the source and license. Do not imply endorsement or impose additional restrictions on licensed material. See the [CC BY 3.0 terms](https://creativecommons.org/licenses/by/3.0/legalcode).
 
-Suggested credit, to be completed with the actual edits before release
+Credit for acoustic demos
 
-> [Salamander Grand Piano V3](https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html#SalamanderGrandPiano) by Alexander Holm. Licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Changes include [describe selection, conversion, trimming and mapping as applicable].
+> [Salamander Grand Piano V3+20200602](https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html#SalamanderGrandPiano) by Alexander Holm, FLAC edition assembled by Roberto (roberto@zenvoid.org) for FreePats. Licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Pure Keys adapts the mapping, repacks the recordings in memory, pitch-shifts them and adds release, resonance, tone, pad and reverb processing. The installer preserves the supplied readme and SFZ files.
 
 ## Build dependencies
 

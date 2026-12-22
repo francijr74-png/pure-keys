@@ -1,7 +1,7 @@
 # Pure Keys · 0.1 Alpha
 
 ![Pure Keys alpha editor](docs/editor.png)
-Studio & Worship Piano is a C++20 sample instrument for stereo output. It starts with **Synthetic Test** when no compatible WAV bank is found. These generated tones are for engineering checks only. No commercial piano assets or recordings are bundled.
+Studio & Worship Piano is a C++20 sample instrument for stereo output. It starts with **Synthetic Test** when no compatible WAV or FLAC bank is found. These generated tones are for engineering checks only. No commercial piano assets or recordings are bundled.
 
 ## Build on an Apple Silicon Mac
 
@@ -20,16 +20,24 @@ Select an audio output and MIDI input in standalone settings or create an instru
 
 ## Load a local library
 
-1. Review [licenses and attribution](THIRD_PARTY.md). Use a small selection of stereo WAV attack samples. Convert FLAC files separately if necessary.
-2. Put the files directly in the system Music folder under `Pure Keys/Samples`. Use names such as `A0v1.wav`, `C4v8.wav`, `D#4v16.wav`. Middle C is C4, sharp signs are literal, and velocity indices run from 1 to 16.
-3. Reopen the application or recreate the plugin instance. Check for **Stereo Samples** and the file count. Unrecognized names are ignored. Invalid matched files, an empty bank or exceeding 384 MiB of decoded stereo floats per instance selects Synthetic Test.
+Run `bash scripts/Install-Salamander.command` on macOS or Linux. The installer downloads the FreePats V3+20200602 archive (708 MiB), verifies its SHA-256, and installs the original samples and notices in `~/Music/Pure Keys/Samples`. Allow 2 GB of temporary disk space. An existing Samples folder is left untouched. To install offline pass the downloaded tar.gz as the first argument. See [recording credits](THIRD_PARTY.md).
 
-The loader is a subset importer. It does not parse SFZ or load a complete multi-gigabyte Salamander library. It selects the closest root then closest layer, dividing MIDI velocity into 16 bands. Sparse banks stretch across missing keys. Samples play once with linear interpolation and a short release. Auditioning with the actual recordings is pending.
+Reopen the app and close existing plugin instances to reload. Check for **637 samples** under the preset name. The full bank has 480 attacks, 88 hammer releases and 69 harmonic samples. The four pedal noises are unused. The first load is synchronous and can take tens of seconds. During playback the shared bank requires no file access.
+
+You can instead put stereo WAV or FLAC files in the same directory using names like A0v1.wav, C4v8.wav or D#4v16.wav. Use one bank per directory. The environment variable PURE_KEYS_SAMPLES overrides this path. Invalid matching files, a missing bank or exceeding the 1792 MiB packed payload limit selects Synthetic Test.
+
+Attack selection uses the closest root, then closest layer. Banks with rel1 through rel88 style key releases use the Salamander velocity boundaries. Other banks use 16 equal bands. Pure Keys interprets filenames directly and does not parse SFZ. The preset curves reshape MIDI velocity before layer selection. Harmonic samples respond to pedal-down playing, open related strings and damper closure. This is an approximation of sympathetic resonance. The undamped treble starts at MIDI 89.
+
+For a complete acoustic smoke test, run the following after installation. Use new output paths as the files are overwritten.
+
+```sh
+PURE_KEYS_VERIFY=1 build/instrument_tests "$PWD/editor.png" "$PWD/presets.wav"
+```
 
 ## Architecture
 
-- **src/Bank.h** decodes the bank synchronously at instance construction. **src/Fixture.h** generates fallback samples. A long load can delay opening. Each instance owns its samples.
-- **src/Engine.h** maps 88 × 16 zones during preparation. A fixed pool of 128 voices handles pitch, velocity gain, per-channel pedal, attack, release and smoothed master gain. Stealing prefers releasing voices, then sustained voices, then held voices, oldest first. The outgoing value decays briefly to soften discontinuities.
+- **src/Bank.h** decodes the bank synchronously at instance construction. **src/Fixture.h** generates fallback samples. A long load can delay opening. Instances in the same loaded module share an immutable bank. FLAC and WAV data are converted to signed 16-bit values with a separate float scale for every 256 stereo frames. This trades some precision for lower RAM usage.
+- **src/Engine.h** maps 88 × 16 zones during preparation. A fixed pool of 128 voices handles pitch, velocity gain, per-channel pedal, attack, release and smoothed master gain. Stealing prefers auxiliary sounds, then releasing voices, then sustained voices, then held voices, oldest first. The outgoing value decays briefly to soften discontinuities.
 - **src/Instrument.cpp** provides JUCE processor, volume state and editor. External MIDI splits rendering at event offsets. The editor communicates through lock-free key states on channel 16, polled once per block. Very short UI taps can be missed. The render path uses preallocated storage, no file access and no explicit locks.
 - **tests/** contains DSP checks, a check for ordinary C++ new and new[] calls in the engine during rendering and MIDI, and a JUCE integration test using generated WAVs. For a dependency-free engine check use the commands below.
 
@@ -53,4 +61,4 @@ Choose Pure Grand, Glory Grand, Intimate, Presence or Majesty at the top of the 
 
 Tone adjusts high frequency detail above roughly 1 kHz. Reverb blends in a stereo JUCE room. Pad adds a soft stereo harmonic layer that swells with each sample voice and ends with it. Tone and reverb ramp over 80 ms. Pad uses a 40 ms smoothing time constant. Preset changes preserve voices and reverb tails. Double-click a knob to return to its factory default.
 
-To render a synthetic comparison on a machine without a local bank, pass the instrument_tests executable two absolute paths for the editor PNG and the output WAV. The five presets play in menu order for 3.2 seconds each. The WAV destination will be overwritten.
+To render a synthetic comparison on a machine without a local bank, pass the instrument_tests executable two absolute paths for the editor PNG and the output WAV. The five presets play in menu order for 8 seconds each. The WAV destination will be overwritten.

@@ -38,6 +38,33 @@ int main(int argc, char** argv) {
     CHECK(dir.deleteRecursively());
 
     std::unique_ptr<AudioProcessor> p(createPluginFilter());
+    if (SystemStats::getEnvironmentVariable("PURE_KEYS_VERIFY","")=="1") {
+        auto samples=pure::library();
+        int counts[3]{};
+        for (auto& sample:*samples) ++counts[int(sample.kind)];
+        std::cout<<"Attack, release, harmonic counts "<<counts[0]<<" "<<counts[1]<<" "<<counts[2]<<"\n";
+        CHECK(counts[0]==480 && counts[1]==88 && counts[2]==69);
+        e.prepare(*samples,48000,1);
+        CHECK(e.hasReleases());
+        for (int note=21;note<=108;++note) {
+            int seen=-1;
+            for (int v=1;v<=127;++v) {
+                int index=pure::Engine::salamanderLayer(v);
+                if (index==seen) continue;
+                CHECK(index==seen+1);
+                seen=index;
+                e.panic();
+                e.midi(144,note,v);
+                float peak=0;
+                for (int i=0;i<20;++i) {
+                    e.render(l,r,128,1);
+                    for (float x:l) peak=std::max(peak,std::abs(x));
+                }
+                CHECK(peak>0 && std::isfinite(peak));
+            }
+            CHECK(seen==15);
+        }
+    }
     p->prepareToPlay(48000,512);
     AudioBuffer<float> audio(2,512);
     MidiBuffer midi;
@@ -101,12 +128,22 @@ int main(int argc, char** argv) {
             p->processBlock(audio,midi);
             for (int patch=1;patch<=5;++patch) {
                 presets->setSelectedId(patch,sendNotificationSync);
-                for (int block=0;block<300;++block) {
-                    int notes[]={48,55,64,71,74};
-                    if (block<50 && block%10==0)
-                        midi.addEvent(MidiMessage::noteOn(1,notes[block/10],.8f),0);
-                    if (block==175)
-                        for (int n:notes) midi.addEvent(MidiMessage::noteOff(1,n),0);
+                // Identical four-chord phrase with pedal lifts, then two seconds of decay.
+                constexpr int chords[][6]={{38,57,62,66,69,76},{35,54,59,62,69,74},
+                                           {31,50,59,62,66,71},{38,57,62,66,69,74}};
+                constexpr int velocities[]={81,68,77,86,78,102};
+                for (int block=0;block<750;++block) {
+                    int bar=block/140, beat=block%140;
+                    if (bar<4) {
+                        if (beat==0 || beat==136)
+                            midi.addEvent(MidiMessage::controllerEvent(1,64,beat==0 ? 127 : 0),0);
+                        for (int i=0;i<6;++i) {
+                            int note=chords[bar][i];
+                            if (beat==i*9)
+                                midi.addEvent(MidiMessage::noteOn(1,note,uint8(velocities[i]+bar*3)),0);
+                            if (beat==90+i*3) midi.addEvent(MidiMessage::noteOff(1,note),0);
+                        }
+                    }
                     p->processBlock(audio,midi);
                     CHECK(audio.getMagnitude(0,512)<1);
                     CHECK(writer->writeFromAudioSampleBuffer(audio,0,512));
