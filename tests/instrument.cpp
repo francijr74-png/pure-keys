@@ -58,6 +58,24 @@ int main(int argc, char** argv) {
         CHECK(output.openedOk() && output.setPosition(0));
         output.truncate();
         CHECK(PNGImageFormat().writeImageToStream(image,output));
+        TextButton* preview=nullptr;
+        TextButton* stop=nullptr;
+        for (auto* child : editor->getChildren()) {
+            if (auto* button=dynamic_cast<TextButton*>(child)) {
+                if (button->getButtonText()=="Play chord") preview=button;
+                if (button->getButtonText()=="All notes off") stop=button;
+            }
+        }
+        CHECK(preview && stop);
+        stop->onClick();
+        p->processBlock(audio,midi);
+        CHECK(audio.getMagnitude(0,512)==0);
+        preview->onClick();
+        p->processBlock(audio,midi);
+        CHECK(audio.getMagnitude(0,512)>0);
+        stop->onClick();
+        p->processBlock(audio,midi);
+        CHECK(audio.getMagnitude(0,512)==0);
     }
     p->releaseResources();
     std::cout<<"Stereo WAV and processor checks passed\n";

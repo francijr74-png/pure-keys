@@ -1,5 +1,6 @@
 # Pure Keys · 0.1 Alpha
 
+![Pure Keys alpha editor](docs/editor.png)
 Studio & Worship Piano is a C++20 sample instrument for stereo output. It starts with **Synthetic Test** when no compatible WAV bank is found. These generated tones are for engineering checks only. No commercial piano assets or recordings are bundled.
 
 ## Build on an Apple Silicon Mac

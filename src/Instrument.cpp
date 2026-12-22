@@ -161,7 +161,7 @@ public:
         g.fillAll(ink);
         auto text = [&](String s,int x,int y,int w,float size,Colour colour) {
             g.setColour(colour);
-            g.setFont(size);
+            g.setFont(FontOptions(size));
             g.drawText(s,x,y,w,24,Justification::centredLeft);
         };
         for (int i=0;i<5;++i) {
@@ -173,7 +173,10 @@ public:
         text("STUDIO   /   WORSHIP",803,17,180,15,muted);
         g.setColour(Colours::black);
         g.fillRect(0,58,1000,286);
+        g.saveState();
+        g.reduceClipRegion(0,58,1000,286);
         g.drawImage(artwork,Rectangle<float>(430,65,552,368));
+        g.restoreState();
         g.setGradientFill(ColourGradient(Colour(0xff151414),0,0,Colours::transparentBlack,590,0,false));
         g.fillRect(0,58,600,286);
         g.setColour(ink);

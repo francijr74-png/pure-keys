@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Configure Apple Silicon
@@ -13,13 +13,15 @@ jobs:
         run: cmake --build build --parallel 2
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Capture editor and check live controls
+        run: build/instrument_tests "$GITHUB_WORKSPACE/build/PureKeys_artefacts/Release/PureKeys.png"
       - name: Preserve bundle contents and permissions
         run: |
           cd build/PureKeys_artefacts/Release
           for item in Standalone/*.app AU/*.component VST3/*.vst3; do
             lipo -verify_arch arm64 "$item/Contents/MacOS/Pure Keys"
           done
-          tar -czf "$GITHUB_WORKSPACE/PureKeys-arm64.tar.gz" Standalone AU VST3
+          tar -czf "$GITHUB_WORKSPACE/PureKeys-arm64.tar.gz" Standalone AU VST3 PureKeys.png
       - uses: actions/upload-artifact@v4
         with:
           name: PureKeys-arm64
