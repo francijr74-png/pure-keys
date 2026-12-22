@@ -177,6 +177,17 @@ class Panel final : public AudioProcessorEditor, private Timer {
     void syncBrowser() {
         shown=piano.selected.load();
         marked=piano.favorites.load();
+        const bool worship=shown>=11;
+        gold=Colour(worship ? 0xffa9d3f5 : 0xffedca91);
+        muted=Colour(worship ? 0xffb9c9db : 0xffb8b6b2);
+        ink=Colour(worship ? 0xff10243d : 0xff171719);
+        browser.setColour(ComboBox::backgroundColourId,Colour(worship ? 0xff24476b : 0xff272627));
+        browser.setColour(ComboBox::arrowColourId,gold);
+        favorite.setColour(TextButton::buttonColourId,Colour(worship ? 0xff24476b : 0xff29292b));
+        preview.setColour(TextButton::buttonColourId,gold);
+        preview.setColour(TextButton::textColourOffId,ink);
+        stop.setColour(TextButton::buttonColourId,Colour(worship ? 0xff24476b : 0xff29292b));
+        keyboard.setColour(MidiKeyboardComponent::keyDownOverlayColourId,gold.withAlpha(.90f));
         knobs[3].setVisible(shown>=11);
         resized();
         browser.clear(dontSendNotification);
@@ -203,7 +214,7 @@ class Panel final : public AudioProcessorEditor, private Timer {
         repaint();
     }
     TextButton preview{"Play chord"}, stop{"All notes off"};
-    const Colour gold{0xffedca91}, muted{0xffb8b6b2}, ink{0xff171719};
+    Colour gold{0xffedca91}, muted{0xffb8b6b2}, ink{0xff171719};
     Image stringsArt=ImageCache::getFromMemory(BinaryData::strings_png,BinaryData::strings_pngSize);
     Image artwork = ImageCache::getFromMemory(BinaryData::grand_png,BinaryData::grand_pngSize);
     int countdown{}, active{};
@@ -263,6 +274,7 @@ public:
             button->setColour(TextButton::textColourOffId,button==&preview ? ink : Colours::white);
             addAndMakeVisible(button);
         }
+        syncBrowser();
         preview.onClick = [this]{ audition(countdown==0); };
         stop.onClick = [this]{
             audition(false);
@@ -310,15 +322,15 @@ public:
         g.reduceClipRegion(0,58,1000,286);
         g.drawImage(!patches[shown].parts.piano ? stringsArt : artwork,Rectangle<float>(430,65,552,368));
         g.restoreState();
-        g.setGradientFill(ColourGradient(Colour(0xff151414),0,0,Colours::transparentBlack,590,0,false));
+        g.setGradientFill(ColourGradient(Colour(shown>=11 ? 0xff10243d : 0xff151414),0,0,Colours::transparentBlack,590,0,false));
         g.fillRect(0,58,600,286);
         g.setColour(ink);
         g.fillRect(0,344,1000,154);
-        g.setColour(Colour(0xff524637));
+        g.setColour(Colour(shown>=11 ? 0xff7596b8 : 0xff524637));
         g.drawHorizontalLine(344,0,1000);
         text(shown>=11 ? "W O R S H I P" : shown>=5 ? "O R C H E S T R A L" : "P I A N O",48,103,370,15,gold);
         g.setFont(FontOptions(Font::getDefaultSerifFontName(),shown>=13 ? 35.f : shown>=5 ? 46.f : 58.f,Font::plain));
-        g.setColour(Colour(0xfffff5e6));
+        g.setColour(Colour(shown>=11 ? 0xffe0ebf7 : 0xfffff5e6));
         g.drawText(patches[shown].name,46,133,420,73,Justification::centredLeft);
         text(shown>=5 ? String(patches[shown].description) : piano.synthetic ? "Synthetic Test  /  Generated tones" :
              String(int(piano.bank->size())) + " samples  /  Local library",49,209,400,18,muted);
@@ -331,7 +343,7 @@ public:
             g.setColour(gold);
             g.drawText(String(roundToInt(knobs[i].getValue()*100))+"%",x,452,152,24,Justification::centred);
         }
-        g.setColour(Colour(0xff454346));
+        g.setColour(Colour(shown>=11 ? 0xff57718d : 0xff454346));
         g.drawVerticalLine(773,369,463);
         text("VOICES",815,375,80,16,muted);
         text(String(active)+" / 128",890,375,92,17,gold);
