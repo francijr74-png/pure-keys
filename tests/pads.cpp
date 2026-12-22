@@ -55,8 +55,10 @@ int main() {
         for(int i=0;i<350;++i) if(block(1)<0) return 4;
         if(block(1)<1) return 5;
         pad.midi(0xb0,64,0);
-        for(int i=0;i<350;++i) if(block(1)<0) return 6;
-        if(block(1)>1e-5 || pad.active()!=0) return 7;
+        for(int i=0;i<410;++i) if(block(1)<0) return 6;
+        if(pad.active()!=0 || block(1)<.0005) return 7; // audible room after voices release
+        for(int i=0;i<1400;++i) if(block(1)<0) return 15;
+        if(block(1)>1e-5) return 16;
     }
     // Compare normalized harmonic signatures, independent of gain/reverb.
     double closest=2;
@@ -79,5 +81,30 @@ int main() {
             if(pad.active()!=0||block(1)!=0)return 14;
         }
     }
-    std::cout<<"Pad tests passed: distinct spectra, stereo, sustain, release and voice exhaustion\n";
+    pad.prepare(48000);
+    pad.midi(0x90,60,100);
+    for(int i=0;i<100;++i) if(block(0)!=0)return 20;
+    for(int i=0;i<30;++i) if(block(1)<0)return 21;
+    if(block(1)<1)return 22; // live pad knob can introduce a held note
+    for(int i=0;i<100;++i) if(block(0)<0)return 23;
+    if(block(0)>1e-5)return 24;
+    pad.panic();
+    // The pad-only room must create a diffuse tail, with separate left/right output.
+    for(double rate:{44100.,48000.,96000.,192000.}) {
+        auto room=std::make_unique<pure::PadSpace>();
+        room->prepare(rate);
+        double early=0,late=0,stereo=0;
+        for(int i=0;i<int(rate*3);++i){
+            float l=0,r=0; room->process(i==0?1.f:0.f,i==0?.5f:0.f,l,r);
+            if(!std::isfinite(l)||!std::isfinite(r))return 17;
+            const double e=l*l+r*r;
+            if(i<int(rate*.5))early+=e;
+            if(i>=int(rate*2))late+=e;
+            stereo+=std::abs(l-r);
+        }
+        if(!(early>late && late>1e-8 && stereo>.01))return 18;
+        room->reset();float l=1,r=1;room->process(0,0,l,r);
+        if(l!=0||r!=0||room->active())return 19;
+    }
+    std::cout<<"Pad tests passed: distinct spectra, stereo, sustain, voice exhaustion and diffuse room tail\\n";
 }

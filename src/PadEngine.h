@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include "PadSpace.h"
 
 namespace pure {
 // Original, note-following worship pads. Two band-limited wave layers per
@@ -14,14 +15,14 @@ private:
     static constexpr int size=512, keys=88, styles=5;
     using Table=std::array<float,size+1>;
     struct Timbre {
-        float attack, release, detune, motionHz, motion, layer, ratio, loudness;
+        float attack, release, detune, motionHz, motion, layer, ratio, loudness, space;
     };
     static constexpr Timbre timbres[styles]={
-        {.26f,1.55f,.0030f,.16f,.06f,.44f,1.f,.115f}, // warm analog
-        {.82f,2.80f,.0020f,.21f,.20f,.74f,2.f,.100f}, // luminous octave
-        {.56f,2.10f,.0014f,.55f,.08f,.48f,1.f,.110f}, // breathy vowel
-        {.38f,2.45f,.0050f,.12f,.11f,.72f,1.f,.110f}, // wide strings/saw
-        {1.15f,3.25f,.0018f,.09f,.18f,.46f,.5f,.108f} // deep atmospheric
+        {.48f,2.05f,.0036f,.13f,.12f,.52f,1.f,.105f,.55f}, // warm analog
+        {1.10f,3.30f,.0026f,.18f,.28f,.80f,2.f,.095f,.88f}, // luminous octave
+        {.85f,2.80f,.0019f,.47f,.16f,.58f,1.f,.104f,.70f}, // breathy vowel
+        {.60f,2.75f,.0055f,.11f,.17f,.76f,1.f,.105f,.61f}, // wide strings/saw
+        {1.50f,3.80f,.0024f,.075f,.25f,.53f,.5f,.101f,.92f} // deep atmospheric
     };
     struct Voice {
         bool active{}, held{};
@@ -37,6 +38,7 @@ private:
     double rate=48000;
     uint64_t clock{};
     float gain{}, gainSmooth{};
+    PadSpace room;
     static float wrap(float x) noexcept { return x-std::floor(x); }
     static float read(const Table& t,float phase) noexcept {
         float p=phase*size;
@@ -98,9 +100,10 @@ public:
             buildTable(waves[s][key][0],s,0,f);
             buildTable(waves[s][key][1],s,1,f*timbres[s].ratio);
         }
+        room.prepare(rate);
         panic();
     }
-    void panic() noexcept {voices={};pedal={};gain=0;clock=0;}
+    void panic() noexcept {voices={};pedal={};gain=0;clock=0;room.reset();}
     int active() const noexcept {
         int n=0;for(const auto& v:voices)n+=v.active;return n;
     }
@@ -114,6 +117,7 @@ public:
                 for(auto& v:voices) if(v.channel==ch) {
                     v.held=false;if(key==120)v={};
                 }
+                if(key==120 && active()==0)room.reset();
             }
             return;
         }
@@ -142,16 +146,17 @@ public:
     // Adds to the already rendered keyboard audio. No file access or allocation.
     void render(float* l,float* r,int frames,float level) noexcept {
         level=std::clamp(level,0.f,1.f);
-        if(active()==0) { gain=level; return; }
+        if(active()==0 && !room.active()) { gain=level; return; }
         for(int i=0;i<frames;++i) {
             gain+=gainSmooth*(level-gain);
-            float a=0,b=0;
+            float a=0,b=0,sendL=0,sendR=0;
             for(auto& v:voices) {
                 if(!v.active) continue;
                 const auto& t=timbres[v.style];
                 const bool held=v.held||pedal[v.channel];
                 v.env=std::clamp(v.env+(held?v.attackStep:-v.releaseStep),0.f,1.f);
                 if(!held&&v.env<=0){v={};continue;}
+                if(gain<.00001f) continue; // no oscillator or new room input when pad is muted
                 const float env=v.env*v.env*(3-2*v.env);
                 v.drift=wrap(v.drift+v.driftStep);
                 const float motion=read(sine,v.drift)*t.motion;
@@ -163,9 +168,15 @@ public:
                 // Shimmer blooms after the fundamental; the other styles maintain their layer.
                 const float blend=t.layer*(v.style==1 ? .18f+.82f*env : 1.f);
                 const float amp=t.loudness*env*v.velocity;
-                a+=amp*(dry+blend*(1+motion)*read(w[1],v.left));
-                b+=amp*(dry+blend*(1-motion)*read(w[1],v.right));
+                const float x=amp*(dry+blend*(1+motion)*read(w[1],v.left));
+                const float y=amp*(dry+blend*(1-motion)*read(w[1],v.right));
+                const float direct=1.f-.32f*t.space;
+                a+=direct*x;b+=direct*y;
+                sendL+=t.space*x;sendR+=t.space*y;
             }
+            float wetL=0,wetR=0;
+            room.process(sendL,sendR,wetL,wetR);
+            a+=wetL;b+=wetR;
             // Soft-bound the pad bus, independently of piano/EP transients.
             l[i]+=gain*a/(1+.85f*std::abs(a));r[i]+=gain*b/(1+.85f*std::abs(b));
         }
