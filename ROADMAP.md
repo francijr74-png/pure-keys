@@ -24,3 +24,12 @@ Add user-adjustable EQ, measured room impulses, MIDI mapping, legato transitions
 ## Release preparation
 
 Validate Windows standalone and VST3, code signing, macOS notarization, installation, offline library discovery, licensing and attribution. Require listening tests and performance measurements before release.
+
+## Native standalone and iPad targets
+
+- Preserve macOS Monterey universal standalone, AU and VST3 builds.
+- Add native iPadOS standalone and AUv3 targets using JUCE, with a supported Xcode/iOS SDK and signing configuration.
+- Responsive landscape layout, large touch controls, accessible preset browser, automatic collection themes and independent layer controls.
+- CoreMIDI USB/Bluetooth input, sustain, audio route and interruption handling; offline sample storage in the app sandbox/shared container as appropriate.
+- Profile memory, CPU, sample loading and latency on physical iPads; validate standalone and AUv3 host behavior before release.
+- Keep desktop compatibility and existing sample libraries intact. iPad support is planned, not yet implemented.
