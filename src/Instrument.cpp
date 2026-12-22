@@ -99,7 +99,7 @@ public:
         }
         for (auto* parameter : {balance,pianoLevel}) {
             parameter->beginChangeGesture();
-            parameter->setValueNotifyingHost(parameter->getDefaultValue());
+            parameter->setValueNotifyingHost(static_cast<AudioProcessorParameter*>(parameter)->getDefaultValue());
             parameter->endChangeGesture();
         }
     }
