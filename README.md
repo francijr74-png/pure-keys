@@ -46,3 +46,11 @@ Other platforms omit AU. Linux builds require JUCE's ALSA, X11, FreeType and Fon
 Use **Play chord** to audition the current sound for 1.2 seconds. Click again to release it early. **All notes off** clears held notes and sustain on every channel. Double-click Volume to return to 70%. The voice count includes sustained and releasing notes. The original AI-generated grand piano illustration is decorative. Check Current Sound to see which audio bank is loaded.
 
 Run the instrument_tests executable with an absolute PNG destination to capture the editor.
+
+## Presets and sound controls
+
+Choose Pure Grand, Glory Grand, Intimate, Presence or Majesty at the top of the editor. These are five settings for the same loaded bank. Favorite places a sound first in the menu. Favorites and current controls are saved with the instance. Selecting another preset replaces manual tone, reverb and pad edits. Master volume stays independent.
+
+Tone adjusts high frequency detail above roughly 1 kHz. Reverb blends in a stereo JUCE room. Pad adds a soft stereo harmonic layer that swells with each sample voice and ends with it. Tone and reverb ramp over 80 ms. Pad uses a 40 ms smoothing time constant. Preset changes preserve voices and reverb tails. Double-click a knob to return to its factory default.
+
+To render a synthetic comparison on a machine without a local bank, pass the instrument_tests executable two absolute paths for the editor PNG and the output WAV. The five presets play in menu order for 3.2 seconds each. The WAV destination will be overwritten.

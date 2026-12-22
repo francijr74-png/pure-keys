@@ -19,9 +19,11 @@ class Engine {
         bool held{}, releasing{};
         uint64_t age{};
         double pos{}, step{};
+        float phase{}, increment{}, swell{};
         float gain{}, envelope{}, lastL{}, lastR{};
     };
     std::array<Voice, 128> voices{};
+    float wave[2049]{}, pad{}, padRate{}, swellRate{};
     bool pedals[16]{};
     const Sample* zones[88][16]{};
     uint64_t time{};
@@ -45,6 +47,10 @@ public:
     // The immutable bank must outlive playback. Call only while stopped.
     void prepare(const std::vector<Sample>& bank, double hz, float level) {
         rate = hz;
+        pad=0;
+        padRate=float(1-std::exp(-1/(hz*.04)));
+        swellRate=float(1-std::exp(-1/(hz*.35)));
+        for(int i=0;i<=2048;++i) wave[i]=float(std::sin(i*6.283185307179586/2048));
         voices = {};
         std::fill_n(pedals, 16, false);
         tailL = tailR = 0;
@@ -98,16 +104,23 @@ public:
             if (!s) return;
             auto& v = acquire();
             v = {s, key, ch, true, false, ++time};
+            v.increment = float(2048*440*std::exp2((key-69)/12.)/rate);
             v.step = s->rate / rate * std::exp2((key-s->root)/12.0);
             v.gain = .18f * value / 127.f;
         }
+    }
+
+    void panic() noexcept {
+        voices={};
+        tailL=tailR=0;
+        std::fill_n(pedals,16,false);
     }
 
     int active() const noexcept {
         return int(std::count_if(voices.begin(), voices.end(), [](auto& v){ return v.sample; }));
     }
 
-    void render(float* left, float* right, int frames, float target) noexcept {
+    void render(float* left, float* right, int frames, float target, float padTarget=0) noexcept {
         for (int i = 0; i < frames; ++i) {
             left[i] = tailL;
             right[i] = tailR;
@@ -118,6 +131,7 @@ public:
         for (auto& v : voices) {
             if (!v.sample) continue;
             const auto& s = *v.sample;
+            float blend=pad;
             for (int i = 0; i < frames; ++i) {
                 if (v.pos >= s.left.size()-1) { v = {}; break; }
                 auto p = size_t(v.pos);
@@ -127,12 +141,24 @@ public:
                 auto read = [&](const auto& a) {
                     return (a[p] + f*(a[p+1]-a[p])) * v.gain * v.envelope;
                 };
-                left[i] += v.lastL = read(s.left);
-                right[i] += v.lastR = read(s.right);
+                blend+=padRate*(padTarget-blend);
+                v.swell+=swellRate*(1-v.swell);
+                auto oscillator=[&](float index){
+                    int k=int(index);
+                    return wave[k]+(index-k)*(wave[k+1]-wave[k]);
+                };
+                float amount=.32f*v.gain*v.envelope*v.swell*blend;
+                float a=oscillator(v.phase);
+                float b=oscillator(v.phase<1024 ? v.phase*2 : v.phase*2-2048);
+                v.phase+=v.increment;
+                if(v.phase>=2048) v.phase=std::fmod(v.phase,2048.f);
+                left[i] += v.lastL = read(s.left)+amount*(a+.23f*b);
+                right[i] += v.lastR = read(s.right)+amount*(a-.23f*b);
                 v.pos += v.step;
             }
         }
         for (int i = 0; i < frames; ++i) {
+            pad+=padRate*(padTarget-pad);
             volume += smooth * (target-volume);
             left[i] *= volume;
             right[i] *= volume;

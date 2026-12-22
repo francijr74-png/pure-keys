@@ -10,9 +10,9 @@ Audit the chosen Salamander package, verify tuning and velocity boundaries again
 
 ## Studio and worship
 
-Add parametric EQ, studio reverb, atmospheric pads, MIDI mapping and seamless preset transitions. Introduce an instrument selector and Tone, Reverb and Pad controls with the corresponding DSP.
+Add parametric EQ, studio reverb, atmospheric pads, MIDI mapping and seamless preset transitions. Refine the initial preset controls and validate level matching with acoustic samples.
 
-| Planned preset | Musical target |
+| Alpha preset | Musical target |
 | --- | --- |
 | Pure Grand | Natural acoustic piano |
 | Glory Grand | Warm worship piano |
