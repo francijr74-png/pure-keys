@@ -4,11 +4,21 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+            label: arm64
+          - runner: macos-15-intel
+            arch: "x86_64;arm64"
+            label: universal
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - name: Configure Apple Silicon
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="${{ matrix.arch }}"
       - name: Build standalone, AU, VST3 and tests
         run: cmake --build build --parallel 2
       - name: Test
@@ -22,8 +32,8 @@ jobs:
           for item in Standalone/*.app AU/*.component VST3/*.vst3; do
             lipo -verify_arch arm64 "$item/Contents/MacOS/Pure Keys"
           done
-          tar -czf "$GITHUB_WORKSPACE/PureKeys-arm64.tar.gz" Standalone AU VST3 PureKeys.png Install-Salamander.command THIRD_PARTY.md
+          tar -czf "$GITHUB_WORKSPACE/PureKeys-${{ matrix.label }}.tar.gz" Standalone AU VST3 PureKeys.png Install-Salamander.command THIRD_PARTY.md
       - uses: actions/upload-artifact@v4
         with:
-          name: PureKeys-arm64
-          path: PureKeys-arm64.tar.gz
+          name: PureKeys-${{ matrix.label }}
+          path: PureKeys-${{ matrix.label }}.tar.gz
