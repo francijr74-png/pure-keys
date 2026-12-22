@@ -22,7 +22,7 @@ workflows:
           cmake --build build --parallel 2
           ctest --test-dir build --output-on-failure
           build/instrument_tests "$CM_BUILD_DIR/build/PureKeys_artefacts/Release/PureKeys.png"
-      - name: Verify package, architecture, minimum OS and native Audio Unit
+      - name: Verify architecture, minimum OS, signatures and create package
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR/build/PureKeys_artefacts/Release"
@@ -38,12 +38,18 @@ workflows:
             codesign --force --deep --sign - "$item"
             codesign --verify --deep --strict "$item"
           done
-          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
-          component="$HOME/Library/Audio/Plug-Ins/Components/Pure Keys.component"
-          ditto "AU/Pure Keys.component" "$component"
+          tar -czf "$CM_BUILD_DIR/PureKeys-monterey-arm64.tar.gz" Standalone AU VST3 PureKeys.png Install-Salamander.command Install-Upright.command THIRD_PARTY.md
+          tar -tzf "$CM_BUILD_DIR/PureKeys-monterey-arm64.tar.gz" >/dev/null
+      - name: Validate native AU from system component directory
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/build/PureKeys_artefacts/Release"
+          component="/Library/Audio/Plug-Ins/Components/Pure Keys.component"
+          sudo -n mkdir -p "/Library/Audio/Plug-Ins/Components"
+          sudo -n ditto "AU/Pure Keys.component" "$component"
           /usr/libexec/PlistBuddy -c "Print :AudioComponents" "$component/Contents/Info.plist"
           codesign --verify --deep --strict "$component"
-          touch "$component" "$HOME/Library/Audio/Plug-Ins/Components"
+          sudo -n touch "$component" "/Library/Audio/Plug-Ins/Components"
           killall -9 AudioComponentRegistrar || true
           # The registrar scans asynchronously after a new component is installed.
           # Poll for the actual component before running full native validation.
@@ -59,9 +65,9 @@ workflows:
           done
           cat "$CM_BUILD_DIR/au-components.txt"
           test "$registered" = 1
-          auval -v aumu PkAl Pkey
-          tar -czf "$CM_BUILD_DIR/PureKeys-monterey-arm64.tar.gz" Standalone AU VST3 PureKeys.png Install-Salamander.command Install-Upright.command THIRD_PARTY.md
-          tar -tzf "$CM_BUILD_DIR/PureKeys-monterey-arm64.tar.gz" >/dev/null
+          auval -v aumu PkAl Pkey | tee "$CM_BUILD_DIR/au-validation.txt"
     artifacts:
       - PureKeys-monterey-arm64.tar.gz
       - build/PureKeys_artefacts/Release/PureKeys.png
+      - au-components.txt
+      - au-validation.txt
