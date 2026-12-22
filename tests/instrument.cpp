@@ -296,6 +296,8 @@ int main(int argc, char** argv) {
         MemoryBlock restored;
         p->getStateInformation(restored);
         CHECK(saved==restored);
+        // State restore must produce audio on a fresh MIDI note; preceding preset checks stop all notes.
+        midi.addEvent(MidiMessage::noteOn(1,60,.75f),0);
         p->processBlock(audio,midi);
         CHECK(audio.getMagnitude(0,512)>0);
         stop->onClick();
