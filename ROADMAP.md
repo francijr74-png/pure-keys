@@ -33,3 +33,11 @@ Validate Windows standalone and VST3, code signing, macOS notarization, installa
 - CoreMIDI USB/Bluetooth input, sustain, audio route and interruption handling; offline sample storage in the app sandbox/shared container as appropriate.
 - Profile memory, CPU, sample loading and latency on physical iPads; validate standalone and AUv3 host behavior before release.
 - Keep desktop compatibility and existing sample libraries intact. iPad support is planned, not yet implemented.
+
+## Red Stage collection — proposed next expansion
+
+Study Nord Stage 4 acoustic and electric piano character using public manufacturer descriptions and demos as references only. Use independently licensed recordings or original physical modeling; do not redistribute Nord samples or branding. Reference: https://www.nordkeyboards.com/sounds/piano-library/
+
+Proposed presets: Red Concert, Red Royal, Red Velvet, Red Bright, Red Upright, Vintage Tines, Velvet Tines, Stage Tines, Suitcase EP, Gospel EP, Digital Tines, Red Worship, Heaven Tines, Gospel Stage, Red Atmosphere.
+
+Implement independent electric piano source, velocity-dependent tine/bark response, release and sustain, stereo tremolo, chorus, amp saturation and FM EP. Source distinct acoustic banks where appropriate. Add automatic red (#9D1424), black and silver collection theme, preserving existing three themes. Profile CPU and memory on macOS and iPadOS. Expand preset/favorite storage beyond 32 entries with backward-compatible state migration. Validate listening, licensing, standalone, AU/VST3 and future AUv3. Proposed total after worship expansion: 49 presets. Research and implementation pending; no claim of identical Nord sound.
