@@ -281,7 +281,10 @@ int main(int argc, char** argv) {
             p->processBlock(audio,midi);
         }
         presets->setSelectedId(4,sendNotificationSync);
-        CHECK(p->getParameters()[3]->getValue()>.6f);
+        // Presence's tuned preset values are Tone .43, Reverb .62 and Pad .58.
+        CHECK(std::abs(p->getParameters()[1]->getValue()-.43f)<.0001f);
+        CHECK(std::abs(p->getParameters()[2]->getValue()-.62f)<.0001f);
+        CHECK(std::abs(p->getParameters()[3]->getValue()-.58f)<.0001f);
         CHECK(std::abs(p->getParameters()[0]->getValue()-.7f)<.0001f);
         favorite->onClick();
         CHECK(presets->getItemId(0)==4);
