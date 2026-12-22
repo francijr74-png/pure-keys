@@ -3,6 +3,7 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  # Native Apple Silicon package for macOS 12 and later.
   build:
     strategy:
       fail-fast: false
