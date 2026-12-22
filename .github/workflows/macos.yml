@@ -1,4 +1,4 @@
-name: macOS ARM64
+name: macOS Monterey 12 Universal
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -13,24 +13,35 @@ jobs:
             label: arm64
           - runner: macos-15-intel
             arch: "x86_64;arm64"
-            label: universal
+            label: monterey-universal
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - name: Configure Apple Silicon
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="${{ matrix.arch }}"
+      - name: Configure macOS 12.0 deployment target
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_OSX_ARCHITECTURES="${{ matrix.arch }}"
       - name: Build standalone, AU, VST3 and tests
         run: cmake --build build --parallel 2
       - name: Test
         run: ctest --test-dir build --output-on-failure
       - name: Capture editor and check live controls
         run: build/instrument_tests "$GITHUB_WORKSPACE/build/PureKeys_artefacts/Release/PureKeys.png"
+      - name: Validate Audio Unit
+        run: |
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          cp -R build/PureKeys_artefacts/Release/AU/*.component "$HOME/Library/Audio/Plug-Ins/Components/"
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumu PkAl Pkey
       - name: Preserve bundle contents and permissions
         run: |
           cd build/PureKeys_artefacts/Release
           cp "$GITHUB_WORKSPACE/scripts/Install-Salamander.command" "$GITHUB_WORKSPACE/THIRD_PARTY.md" .
           for item in Standalone/*.app AU/*.component VST3/*.vst3; do
-            lipo "$item/Contents/MacOS/Pure Keys" -verify_arch arm64
+            binary="$item/Contents/MacOS/Pure Keys"
+            lipo "$binary" -verify_arch arm64
+            if [ "${{ matrix.label }}" = "monterey-universal" ]; then
+              lipo "$binary" -verify_arch x86_64 arm64
+            fi
+            otool -l "$binary" | awk '/ minos / {print; if ($2+0 > 12.0) bad=1; found=1} END {exit (bad || !found)}'
           done
           tar -czf "$GITHUB_WORKSPACE/PureKeys-${{ matrix.label }}.tar.gz" Standalone AU VST3 PureKeys.png Install-Salamander.command THIRD_PARTY.md
       - uses: actions/upload-artifact@v4
