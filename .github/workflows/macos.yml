@@ -3,13 +3,13 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  # Cross-compile a universal package on a separate Intel runner pool.
+  # Use the previously successful Monterey universal Intel runner alone.
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-26-intel
+          - runner: macos-15-intel
             arch: "x86_64;arm64"
             label: monterey-universal
     runs-on: ${{ matrix.runner }}
