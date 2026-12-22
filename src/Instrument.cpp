@@ -3,9 +3,10 @@
 #include "Bank.h"
 #include "Effects.h"
 #include "PadEngine.h"
+#include "TineEngine.h"
 #include "KnobLook.h"
 
-struct Patch { const char* name; float values[3]; float curve, resonance; pure::Arrangement parts{}; int eq=5; const char* description=""; int padStyle=0; };
+struct Patch { const char* name; float values[3]; float curve, resonance; pure::Arrangement parts{}; int eq=5; const char* description=""; int padStyle=0; int tineStyle=-1; };
 constexpr Patch patches[]{
     {"Pure Grand",{.5f,.12f,0},1.f,1.f},
     {"Glory Grand",{.31f,.44f,.19f},1.13f,1.3f},
@@ -40,9 +41,25 @@ constexpr Patch patches[]{
     {"Heaven Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",1},
     {"Presence Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",2},
     {"Majesty Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",3},
-    {"Eternal Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",4}
+    {"Eternal Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",4},
+    {"Red Concert",{.62f,.18f,0},.91f,1.1f,{},0,"Salamander grand / Balanced stage voicing"},
+    {"Red Royal",{.36f,.36f,.12f},1.12f,1.3f,{},1,"Salamander grand / Warm concert voicing"},
+    {"Red Velvet",{.21f,.19f,0},1.35f,.8f,{},2,"Salamander grand / Soft ballad voicing"},
+    {"Red Bright",{.85f,.17f,0},.78f,.9f,{},4,"Salamander grand / Clear stage attack"},
+    {"Vintage Tines",{.48f,.19f,0},1,0,{0,3,0,.3f,.35f,8,false},5,"Modeled electric piano / Vintage bite",0,0},
+    {"Velvet Tines",{.30f,.32f,0},1,0,{0,3,0,.3f,.35f,8,false},5,"Modeled electric piano / Round and mellow",0,1},
+    {"Stage Tines",{.72f,.16f,0},.9f,0,{0,3,0,.3f,.35f,8,false},4,"Modeled electric piano / Dynamic bark",0,2},
+    {"Suitcase EP",{.48f,.28f,0},1,0,{0,3,0,.3f,.35f,8,false},5,"Modeled electric piano / Stereo tremolo",0,3},
+    {"Gospel EP",{.66f,.26f,0},.95f,0,{0,3,0,.3f,.35f,8,false},0,"Modeled electric piano / Expressive attack",0,4},
+    {"Digital Tines",{.64f,.38f,0},1,0,{0,3,0,.3f,.35f,8,false},5,"Modeled electric piano / Bell harmonics",0,5},
+    {"Red Worship",{.44f,.55f,.65f},1,1,{},1,"Acoustic grand / Warm ambient pad",0},
+    {"Heaven Tines",{.35f,.58f,.66f},1,0,{0,3,0,.3f,.35f,8,false},5,"Velvet electric piano / Airy pad",1,1},
+    {"Gospel Stage",{.67f,.38f,.45f},.95f,0,{0,3,0,.3f,.35f,8,false},0,"Gospel electric piano / Majestic pad",3,4},
+    {"Red Atmosphere",{.48f,.73f,.78f},1,0,{0,3,0,.3f,.35f,8,false},5,"Digital electric piano / Expansive pad",4,5}
 };
 constexpr int patchCount=int(std::size(patches));
+constexpr int redStart=34;
+static_assert(patchCount<64);
 constexpr uint64_t favoriteMask=(uint64_t(1)<<patchCount)-1;
 
 using namespace juce;
@@ -52,6 +69,7 @@ class Piano final : public AudioProcessor, private MidiKeyboardStateListener {
 public:
     pure::Engine engine;
     pure::PadEngine pads;
+    pure::TineEngine tines;
     std::shared_ptr<const pure::Bank> bank;
     bool synthetic{};
     std::shared_ptr<const pure::Bank> orchestra=pure::library(true);
@@ -101,6 +119,7 @@ public:
     void prepareToPlay(double hz,int) override {
         engine.prepare(*bank,hz,1);
         pads.prepare(hz);
+        tines.prepare(hz);
         engine.mapStrings(*orchestra);
         effects.prepare(hz,tone->get(),reverb->get(),level->get());
         std::fill_n(previous,88,0);
@@ -110,6 +129,7 @@ public:
         if (silence.exchange(0)) {
             engine.panic();
             pads.panic();
+            tines.panic();
             effects.reset();
         }
         if (audio.getNumChannels()<2) { audio.clear(); events.clear(); return; }
@@ -124,6 +144,8 @@ public:
                 value=jlimit(1,127,roundToInt(127.f*std::pow(value/127.f,patch.curve)));
             if (patch.parts.piano || patch.parts.gain>0 || (status&240)!=144 || value==0)
                 engine.midi(status,key,value);
+            if (patch.tineStyle>=0 || (status&240)!=144 || value==0)
+                tines.midi(status,key,value,static_cast<pure::TineEngine::Style>(std::max(0,patch.tineStyle)));
             pads.midi(status,key,value,static_cast<pure::PadEngine::Style>(patch.padStyle));
         };
         for (int i=0;i<88;++i) {
@@ -136,6 +158,7 @@ public:
         auto until = [&](int end) {
             if (end > cursor) {
                 engine.render(audio.getWritePointer(0,cursor),audio.getWritePointer(1,cursor),end-cursor,1,0);
+                tines.render(audio.getWritePointer(0,cursor),audio.getWritePointer(1,cursor),end-cursor);
                 pads.render(audio.getWritePointer(0,cursor),audio.getWritePointer(1,cursor),end-cursor,blend);
                 cursor = end;
             }
@@ -148,7 +171,7 @@ public:
         until(audio.getNumSamples());
         effects.process(audio.getWritePointer(0),audio.getWritePointer(1),audio.getNumSamples(),
                         tone->get(),reverb->get(),level->get());
-        voices.store(engine.active());
+        voices.store(engine.active()+tines.active());
         events.clear();
     }
     bool isBusesLayoutSupported(const BusesLayout& layout) const override {
@@ -203,19 +226,20 @@ class Panel final : public AudioProcessorEditor, private Timer {
     void syncBrowser() {
         shown=piano.selected.load();
         marked=piano.favorites.load();
-        const bool worship=shown>=11;
+        const bool red=shown>=redStart;
+        const bool worship=shown>=11 && !red;
         const bool orchestral=shown>=5 && shown<11;
-        gold=Colour(worship ? 0xffa9d3f5 : orchestral ? 0xffe2b783 : 0xffedca91);
-        muted=Colour(worship ? 0xffb9c9db : orchestral ? 0xffd6bda5 : 0xffb8b6b2);
-        ink=Colour(worship ? 0xff10243d : orchestral ? 0xff482b1c : 0xff171719);
-        browser.setColour(ComboBox::backgroundColourId,Colour(worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff272627));
+        gold=Colour(red ? 0xffead9d9 : worship ? 0xffa9d3f5 : orchestral ? 0xffe2b783 : 0xffedca91);
+        muted=Colour(red ? 0xffd9b7b9 : worship ? 0xffb9c9db : orchestral ? 0xffd6bda5 : 0xffb8b6b2);
+        ink=Colour(red ? 0xff50131a : worship ? 0xff10243d : orchestral ? 0xff482b1c : 0xff171719);
+        browser.setColour(ComboBox::backgroundColourId,Colour(red ? 0xff76212c : worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff272627));
         browser.setColour(ComboBox::arrowColourId,gold);
-        favorite.setColour(TextButton::buttonColourId,Colour(worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff29292b));
+        favorite.setColour(TextButton::buttonColourId,Colour(red ? 0xff76212c : worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff29292b));
         preview.setColour(TextButton::buttonColourId,gold);
         preview.setColour(TextButton::textColourOffId,ink);
-        stop.setColour(TextButton::buttonColourId,Colour(worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff29292b));
+        stop.setColour(TextButton::buttonColourId,Colour(red ? 0xff76212c : worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff29292b));
         keyboard.setColour(MidiKeyboardComponent::keyDownOverlayColourId,gold.withAlpha(.90f));
-        knobs[3].setVisible(shown>=11);
+        knobs[3].setVisible(shown>=11 && patches[shown].parts.gain>0);
         resized();
         browser.clear(dontSendNotification);
         auto group=[&](const char* title,int first,int end,bool pinned=false) {
@@ -235,7 +259,8 @@ class Panel final : public AudioProcessorEditor, private Timer {
         group("Piano",0,5);
         group("Orchestral",5,11);
         group("Worship",11,29);
-        group("Ambient Pads",29,patchCount);
+        group("Ambient Pads",29,redStart);
+        group("Red Stage",redStart,patchCount);
         browser.setSelectedId(shown+1,dontSendNotification);
         favorite.setButtonText(marked&(uint64_t(1)<<shown) ? "Favorited" : "Favorite");
         favorite.setColour(TextButton::textColourOffId,marked&(uint64_t(1)<<shown) ? gold : Colours::white);
@@ -267,6 +292,7 @@ class Panel final : public AudioProcessorEditor, private Timer {
     const Image wood=makeWood();
     Image stringsArt=ImageCache::getFromMemory(BinaryData::strings_png,BinaryData::strings_pngSize);
     Image artwork = ImageCache::getFromMemory(BinaryData::grand_png,BinaryData::grand_pngSize);
+    Image midnightArt = ImageCache::getFromMemory(BinaryData::midnight_png,BinaryData::midnight_pngSize);
     int countdown{}, active{};
     void audition(bool play) {
         for (int key : {48,55,64,71,74}) {
@@ -348,13 +374,17 @@ public:
         browser.setBounds(372,12,256,34);
         favorite.setBounds(190,265,122,38);
         for (int i=0;i<5;++i) {
-            int centre=shown>=11 ? 90+i*148 : 110+std::min(i,3)*186;
+            bool five=shown>=11 && patches[shown].parts.gain>0;
+            int centre=five ? 90+i*148 : 110+(i==4?3:i)*186;
             knobs[i].setBounds(centre-50,370,100,90);
         }
     }
     void paint(Graphics& g) override {
         g.fillAll(ink);
         const bool wooden=shown>=5 && shown<11;
+        const bool red=shown>=redStart;
+        const bool electric=patches[shown].tineStyle>=0;
+        const bool ambient=shown>=29 && shown<redStart;
         if (wooden) g.drawImageAt(wood,0,0);
         auto text = [&](String s,int x,int y,int w,float size,Colour colour) {
             g.setColour(colour);
@@ -372,10 +402,19 @@ public:
         g.fillRect(0,58,1000,286);
         g.saveState();
         g.reduceClipRegion(0,58,1000,286);
-        g.drawImage(!patches[shown].parts.piano ? stringsArt : artwork,Rectangle<float>(430,65,552,368));
+        if (!electric) g.drawImage(shown>=11 && shown<redStart && patches[shown].parts.piano ? midnightArt : !patches[shown].parts.piano ? stringsArt : artwork,Rectangle<float>(430,65,552,368));
         g.restoreState();
-        g.setGradientFill(ColourGradient(Colour(shown>=11 ? 0xff10243d : shown>=5 ? 0xff482b1c : 0xff151414),0,0,Colours::transparentBlack,590,0,false));
+        g.setGradientFill(ColourGradient(Colour(red ? 0xff50131a : shown>=11 ? 0xff10243d : shown>=5 ? 0xff482b1c : 0xff151414),0,0,Colours::transparentBlack,590,0,false));
         g.fillRect(0,58,600,286);
+        if (electric) {
+            g.setGradientFill(ColourGradient(Colour(0xff761d28),430,58,Colour(0xff1a0b10),990,344,false));
+            g.fillRect(430,58,570,286);
+            g.setColour(gold.withAlpha(.7f));
+            for(int i=0;i<15;++i) {
+                float h=18.f+58.f*std::exp(-.11f*i);
+                g.fillRoundedRectangle(500.f+i*29.f,200.f-h/2,3.f,h,1.5f);
+            }
+        }
         if (wooden) {
             g.saveState();
             g.reduceClipRegion(0,58,430,286);
@@ -394,11 +433,11 @@ public:
             g.fillRect(0,344,1000,154);
             g.restoreState();
         }
-        g.setColour(Colour(shown>=11 ? 0xff7596b8 : shown>=5 ? 0xffa87549 : 0xff524637));
+        g.setColour(Colour(red ? 0xffa84b57 : shown>=11 ? 0xff7596b8 : shown>=5 ? 0xffa87549 : 0xff524637));
         g.drawHorizontalLine(344,0,1000);
-        text(shown>=11 ? "W O R S H I P" : shown>=5 ? "O R C H E S T R A L" : "P I A N O",48,103,370,15,gold);
+        text(red ? "R E D   S T A G E" : ambient ? "A M B I E N T   P A D S" : shown>=11 ? "W O R S H I P" : shown>=5 ? "O R C H E S T R A L" : "P I A N O",48,103,370,15,gold);
         g.setFont(FontOptions(Font::getDefaultSerifFontName(),shown>=13 ? 35.f : shown>=5 ? 46.f : 58.f,Font::plain));
-        g.setColour(Colour(shown>=11 ? 0xffe0ebf7 : 0xfffff5e6));
+        g.setColour(Colour(red ? 0xffffe7e9 : shown>=11 ? 0xffe0ebf7 : 0xfffff5e6));
         g.drawText(patches[shown].name,46,133,420,73,Justification::centredLeft);
         text(shown>=5 ? String(patches[shown].description) : piano.synthetic ? "Synthetic Test  /  Generated tones" :
              String(int(piano.bank->size())) + " samples  /  Local library",49,209,400,18,muted);
@@ -411,7 +450,7 @@ public:
             g.setColour(gold);
             g.drawText(String(roundToInt(knobs[i].getValue()*100))+"%",x,452,152,24,Justification::centred);
         }
-        g.setColour(Colour(shown>=11 ? 0xff57718d : shown>=5 ? 0xff89532f : 0xff454346));
+        g.setColour(Colour(red ? 0xffad5963 : shown>=11 ? 0xff57718d : shown>=5 ? 0xff89532f : 0xff454346));
         g.drawVerticalLine(773,369,463);
         text("VOICES",815,375,80,16,muted);
         text(String(active)+" / 128",890,375,92,17,gold);

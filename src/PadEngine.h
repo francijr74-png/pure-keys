@@ -63,7 +63,7 @@ public:
     }
     // Additive stereo output; fixed storage, no allocations or locks in render.
     void render(float* l,float* r,int frames,float level) noexcept {
-        constexpr float rise[]={.45f,.75f,.9f,.55f,1.3f};
+        constexpr float rise[]={.26f,.55f,.65f,.35f,.95f};
         constexpr float fall[]={1.4f,2.1f,1.7f,2.4f,3.f};
         constexpr float octave[]={.22f,.42f,.10f,.25f,.32f};
         constexpr float fifth[]={.10f,.18f,.04f,.20f,.16f};
@@ -86,11 +86,11 @@ public:
                 float upper=v.step*2<.45f ? octave[s]*osc(2*p) : 0.f;
                 float harmonic=v.step*3<.45f ? fifth[s]*osc(3*p) : 0.f;
                 float width=.035f+.015f*s;
-                float amp=.065f*v.env*v.velocity;
+                float amp=.085f*v.env*v.velocity;
                 a+=amp*(core+upper+harmonic+.35f*osc(p+width*mod));
                 b+=amp*(core+upper+harmonic+.35f*osc(p-width*mod));
             }
-            l[i]+=gain*a; r[i]+=gain*b;
+            l[i]+=gain*a/(1+.9f*std::abs(a)); r[i]+=gain*b/(1+.9f*std::abs(b));
         }
     }
 };

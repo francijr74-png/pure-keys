@@ -115,7 +115,24 @@ int main(int argc, char** argv) {
             }
         }
         CHECK(preview && stop && presets && favorite);
-        CHECK(presets->getNumItems()==34);
+        CHECK(presets->getNumItems()==48);
+        // All Red Stage programs must produce a finite audible signal without external EP samples.
+        for (int id=35;id<=48;++id) {
+            CHECK(presets->isItemEnabled(id));
+            stop->onClick();
+            p->processBlock(audio,midi);
+            presets->setSelectedId(id,sendNotificationSync);
+            midi.addEvent(MidiMessage::noteOn(1,60,.7f),128);
+            float peak=0;
+            for(int i=0;i<24;++i) {
+                p->processBlock(audio,midi);
+                CHECK(std::isfinite(audio.getMagnitude(0,512)));
+                peak=std::max(peak,audio.getMagnitude(0,512));
+            }
+            CHECK(peak>.005f && peak<1.f);
+        }
+        stop->onClick();p->processBlock(audio,midi);
+        presets->setSelectedId(1,sendNotificationSync);
         if (argc>=3) {
             auto stream=File(argv[2]).createOutputStream();
             CHECK(stream && stream->setPosition(0));
