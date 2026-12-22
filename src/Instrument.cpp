@@ -10,7 +10,8 @@ constexpr Patch patches[]{
     {"Glory Grand",{.31f,.44f,.19f},1.13f,1.3f},
     {"Intimate",{.18f,.19f,0},1.48f,.72f},
     {"Presence",{.43f,.62f,.76f},1.07f,1.45f},
-    {"Majesty",{.76f,.24f,.06f},.79f,.88f}
+    {"Majesty",{.76f,.24f,.06f},.79f,.88f},
+    {"Pure Strings",{.46f,.52f,0},1.f,0.f}
 };
 
 using namespace juce;
@@ -21,6 +22,7 @@ public:
     pure::Engine engine;
     std::shared_ptr<const pure::Bank> bank;
     bool synthetic{};
+    std::shared_ptr<const pure::Bank> orchestra=pure::library(true);
     AudioParameterFloat *level, *tone, *reverb, *pad;
     Effects effects;
     std::atomic<int> selected{}, favorites{};
@@ -58,6 +60,7 @@ public:
     }
     void prepareToPlay(double hz,int) override {
         engine.prepare(*bank,hz,1);
+        engine.mapStrings(*orchestra);
         effects.prepare(hz,tone->get(),reverb->get(),level->get());
         std::fill_n(previous,88,0);
     }
@@ -68,7 +71,10 @@ public:
             effects.reset();
         }
         if (audio.getNumChannels()<2) { audio.clear(); events.clear(); return; }
-        const auto& patch=patches[selected.load()];
+        int program=selected.load();
+        const auto& patch=patches[program];
+        engine.useStrings(program==5);
+        effects.voice(program);
         engine.setResonance(patch.resonance);
         auto send=[&](int status,int key,int value) {
             if ((status&240)==144 && value>0)
@@ -116,8 +122,8 @@ public:
             if (std::isfinite(x)) p->setValueNotifyingHost(jlimit(0.f,1.f,x));
             if (bytes==4) return;
         }
-        selected.store(jlimit(0,4,in.readInt()));
-        favorites.store(in.readInt()&31);
+        selected.store(jlimit(0,orchestra->empty() ? 4 : 5,in.readInt()));
+        favorites.store(in.readInt()&63);
     }
     const String getName() const override { return "Pure Keys"; }
     bool acceptsMidi() const override { return true; }
@@ -148,10 +154,14 @@ class Panel final : public AudioProcessorEditor, private Timer {
         marked=piano.favorites.load();
         browser.clear(dontSendNotification);
         for (int group : {1,0}) {
-            if ((group && !marked) || (!group && marked==31)) continue;
+            if ((group && !marked) || (!group && marked==63)) continue;
             browser.addSectionHeading(group ? "Favorites" : "Presets");
-            for (int i=0;i<5;++i)
-                if (((marked>>i)&1)==group) browser.addItem(patches[i].name,i+1);
+            for (int i=0;i<6;++i)
+                if (((marked>>i)&1)==group) {
+                    bool missing=i==5 && piano.orchestra->empty();
+                    browser.addItem(missing ? "Pure Strings (install library)" : patches[i].name,i+1);
+                    browser.setItemEnabled(i+1,!missing);
+                }
         }
         browser.setSelectedId(shown+1,dontSendNotification);
         favorite.setButtonText(marked&(1<<shown) ? "Favorited" : "Favorite");
@@ -160,6 +170,7 @@ class Panel final : public AudioProcessorEditor, private Timer {
     }
     TextButton preview{"Play chord"}, stop{"All notes off"};
     const Colour gold{0xffedca91}, muted{0xffb8b6b2}, ink{0xff171719};
+    Image stringsArt=ImageCache::getFromMemory(BinaryData::strings_png,BinaryData::strings_pngSize);
     Image artwork = ImageCache::getFromMemory(BinaryData::grand_png,BinaryData::grand_pngSize);
     int countdown{}, active{};
     void audition(bool play) {
@@ -260,7 +271,7 @@ public:
         g.fillRect(0,58,1000,286);
         g.saveState();
         g.reduceClipRegion(0,58,1000,286);
-        g.drawImage(artwork,Rectangle<float>(430,65,552,368));
+        g.drawImage(shown==5 ? stringsArt : artwork,Rectangle<float>(430,65,552,368));
         g.restoreState();
         g.setGradientFill(ColourGradient(Colour(0xff151414),0,0,Colours::transparentBlack,590,0,false));
         g.fillRect(0,58,600,286);
@@ -272,7 +283,7 @@ public:
         g.setFont(FontOptions(Font::getDefaultSerifFontName(),58.f,Font::plain));
         g.setColour(Colour(0xfffff5e6));
         g.drawText(patches[shown].name,46,133,420,73,Justification::centredLeft);
-        text(piano.synthetic ? "Synthetic Test  /  Generated tones" :
+        text(shown==5 ? "Chamber orchestra  /  Arco vibrato" : piano.synthetic ? "Synthetic Test  /  Generated tones" :
              String(int(piano.bank->size())) + " samples  /  Local library",49,209,400,18,muted);
         for (int i=0;i<4;++i) {
             int x=34+i*186;

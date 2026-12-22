@@ -22,7 +22,7 @@ Select an audio output and MIDI input in standalone settings or create an instru
 
 Run `bash scripts/Install-Salamander.command` on macOS or Linux. The installer downloads the FreePats V3+20200602 archive (708 MiB), verifies its SHA-256, and installs the original samples and notices in `~/Music/Pure Keys/Samples`. Allow 2 GB of temporary disk space. An existing Samples folder is left untouched. To install offline pass the downloaded tar.gz as the first argument. See [recording credits](THIRD_PARTY.md).
 
-Reopen the app and close existing plugin instances to reload. Check for **637 samples** under the preset name. The full bank has 480 attacks, 88 hammer releases and 69 harmonic samples. The four pedal noises are unused. The first load is synchronous and can take tens of seconds. During playback the shared bank requires no file access.
+Reopen the app and close existing plugin instances to reload. Check for **641 samples** under the preset name. The full bank has 480 attacks, 88 hammer releases 69 harmonic samples and four alternating pedal recordings. The first load is synchronous and can take tens of seconds. During playback the shared bank requires no file access.
 
 You can instead put stereo WAV or FLAC files in the same directory using names like A0v1.wav, C4v8.wav or D#4v16.wav. Use one bank per directory. The environment variable PURE_KEYS_SAMPLES overrides this path. Invalid matching files, a missing bank or exceeding the 1792 MiB packed payload limit selects Synthetic Test.
 
@@ -33,6 +33,26 @@ For a complete acoustic smoke test, run the following after installation. Use ne
 ```sh
 PURE_KEYS_VERIFY=1 build/instrument_tests "$PWD/editor.png" "$PWD/presets.wav"
 ```
+
+## Pure Strings
+
+![Pure Strings editor](docs/strings.png)
+
+Extract Pure-Strings-Library.zip and place the **Pure Strings** folder directly inside **~/Music/Pure Keys/**. The folder should contain 100 FLAC files, LICENSE.txt and Credits.txt. Reopen the application or all instances of the plugin. Select Pure Strings in the preset menu. The entry stays disabled when no valid string bank is installed. The piano installer is independent. PURE_KEYS_STRINGS can point to a different absolute folder.
+
+The sustained vibrato patch combines a solo contrabass and cello, viola and violin sections. Adjacent sections overlap around MIDI 40, 54 and 68. Two recorded dynamics crossfade with velocity. A note can use up to four of the shared 128 sample voices. The extremes of the 88-key keyboard transpose the closest available recordings. Sustains use crossfaded loops. The patch does not include true legato transitions, pizzicato or short articulations.
+
+To rebuild the library from the [pinned VSCO CE sources](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e), install NumPy and SoundFile, then run the command below with your checkout path.
+
+```sh
+python3 scripts/prepare_strings.py /path/to/VSCO-2-CE "$HOME/Music/Pure Keys/Pure Strings"
+```
+
+Pass two additional absolute output paths to the acoustic smoke test for a Pure Strings screenshot and a 20-second string render. Use new paths.
+
+## Piano response
+
+The engine uses four-point cubic interpolation with linear endpoints and equal-power crossfades around Salamander velocity boundaries. Continuous CC64 values below 64 extend damping progressively. Values of 64 and above sustain and can catch a still-audible release. A switch pedal gives only on/off behavior. Recorded damper and pedal sounds complement 24 modeled resonances driven by the output of open strings. Three smoothed preset EQ bands shape body at 180 Hz, mids at 720 Hz and detail at 3.2 kHz.
 
 ## Architecture
 
@@ -59,6 +79,6 @@ Run the instrument_tests executable with an absolute PNG destination to capture 
 
 Choose Pure Grand, Glory Grand, Intimate, Presence or Majesty at the top of the editor. These are five settings for the same loaded bank. Favorite places a sound first in the menu. Favorites and current controls are saved with the instance. Selecting another preset replaces manual tone, reverb and pad edits. Master volume stays independent.
 
-Tone adjusts high frequency detail above roughly 1 kHz. Reverb blends in a stereo JUCE room. Pad adds a soft stereo harmonic layer that swells with each sample voice and ends with it. Tone and reverb ramp over 80 ms. Pad uses a 40 ms smoothing time constant. Preset changes preserve voices and reverb tails. Double-click a knob to return to its factory default.
+Tone adjusts high frequency detail above roughly 1 kHz. Reverb blends a generated 2.6-second stereo hall impulse response using JUCE partitioned convolution. It includes early reflections and a diffuse tail with frequency-dependent decay. Pad adds a soft stereo harmonic layer that swells with each sample voice and ends with it. Tone and reverb ramp over 80 ms. Pad uses a 40 ms smoothing time constant. Preset changes preserve voices and reverb tails. Double-click a knob to return to its factory default.
 
 To render a synthetic comparison on a machine without a local bank, pass the instrument_tests executable two absolute paths for the editor PNG and the output WAV. The five presets play in menu order for 8 seconds each. The WAV destination will be overwritten.

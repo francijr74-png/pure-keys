@@ -40,10 +40,10 @@ int main(int argc, char** argv) {
     std::unique_ptr<AudioProcessor> p(createPluginFilter());
     if (SystemStats::getEnvironmentVariable("PURE_KEYS_VERIFY","")=="1") {
         auto samples=pure::library();
-        int counts[3]{};
+        int counts[5]{};
         for (auto& sample:*samples) ++counts[int(sample.kind)];
         std::cout<<"Attack, release, harmonic counts "<<counts[0]<<" "<<counts[1]<<" "<<counts[2]<<"\n";
-        CHECK(counts[0]==480 && counts[1]==88 && counts[2]==69);
+        CHECK(counts[0]==480 && counts[1]==88 && counts[2]==69 && counts[3]==4);
         e.prepare(*samples,48000,1);
         CHECK(e.hasReleases());
         for (int note=21;note<=108;++note) {
@@ -115,8 +115,8 @@ int main(int argc, char** argv) {
             }
         }
         CHECK(preview && stop && presets && favorite);
-        CHECK(presets->getNumItems()==5);
-        if (argc==3) {
+        CHECK(presets->getNumItems()==6);
+        if (argc>=3) {
             auto stream=File(argv[2]).createOutputStream();
             CHECK(stream && stream->setPosition(0));
             stream->truncate();
@@ -149,6 +149,44 @@ int main(int argc, char** argv) {
                     CHECK(writer->writeFromAudioSampleBuffer(audio,0,512));
                 }
             }
+            midi.addEvent(MidiMessage::noteOn(1,60,.6f),0);
+            p->processBlock(audio,midi);
+        }
+        if (argc==5) {
+            CHECK(presets->isItemEnabled(6));
+            CHECK(pure::library(true)->size()==100);
+            stop->onClick();
+            p->processBlock(audio,midi);
+            presets->setSelectedId(6,sendNotificationSync);
+            FileOutputStream shot{File(argv[3])};
+            CHECK(shot.openedOk() && shot.setPosition(0));
+            shot.truncate();
+            CHECK(PNGImageFormat().writeImageToStream(editor->createComponentSnapshot(editor->getLocalBounds()),shot));
+            auto stream=File(argv[4]).createOutputStream();
+            CHECK(stream && stream->setPosition(0));
+            stream->truncate();
+            WavAudioFormat format;
+            std::unique_ptr<AudioFormatWriter> writer(format.createWriterFor(stream.get(),48000,2,16,{},0));
+            CHECK(writer);
+            stream.release();
+            constexpr int harmony[][5]={{38,45,57,66,76},{35,47,54,62,74},{31,43,59,66,71},
+                {33,52,57,64,73},{30,50,57,66,69},{31,47,55,62,71},{33,45,57,64,76},{38,50,57,66,74}};
+            float peak=0;
+            for (int block=0;block<1875;++block) {
+                int bar=block/200,beat=block%200;
+                if (bar<8) for (int part=0;part<5;++part) {
+                    int n=harmony[bar][part];
+                    if (beat==3*part)
+                        midi.addEvent(MidiMessage::noteOn(1,n,uint8(55+part*7+(bar%4)*6)),0);
+                    if (beat==193+part)
+                        midi.addEvent(MidiMessage::noteOff(1,n),0);
+                }
+                p->processBlock(audio,midi);
+                peak=std::max(peak,audio.getMagnitude(0,512));
+                CHECK(writer->writeFromAudioSampleBuffer(audio,0,512));
+            }
+            CHECK(peak>.01f && peak<1);
+            presets->setSelectedId(1,sendNotificationSync);
             midi.addEvent(MidiMessage::noteOn(1,60,.6f),0);
             p->processBlock(audio,midi);
         }

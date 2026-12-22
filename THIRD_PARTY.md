@@ -17,3 +17,7 @@ Credit for acoustic demos
 - Apple AU builds use the Apple SDK provided by Xcode. Do not redistribute the SDK.
 
 Before external distribution, select compatible project and dependency licenses, meet corresponding source and notice obligations, and review any proprietary distribution plans. No project license decision is made by this prototype.
+
+## Pure Strings
+
+[Versilian Studios Chamber Orchestra 2 Community Edition](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e) is published under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). Recorded by Sam Gossner and Simon Dalzell with sample cutting by Elan Hickler / Soundemote. Pure Strings selects sustained vibrato takes, trims silence, balances levels, remaps them and converts them to FLAC. The derivative library is supplied separately under CC0. Generated instrument illustrations are decorative.

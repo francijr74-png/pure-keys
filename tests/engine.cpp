@@ -85,5 +85,44 @@ int main() {
     e.panic();
     block();
     CHECK(e.active()==0 && a[255]==0);
+    // Test continuous damping with a steady sample, independent of the source tail.
+    layers.resize(17);
+    layers.back().left.clear();
+    layers.back().blocks.clear();
+    layers.back().left.assign(48000,0);
+    layers.back().right.assign(48000,0);
+    auto releaseLevel=[&](int depth,bool catchNote) {
+        e.prepare(layers,48000,1);
+        e.setResonance(0);
+        e.midi(144,60,127);
+        block();
+        e.midi(176,64,depth);
+        e.midi(128,60,0);
+        for (int i=0;i<10;++i) block();
+        if (catchNote) e.midi(176,64,127);
+        for (int i=0;i<28;++i) block();
+        return a[240];
+    };
+    float dry=releaseLevel(0,false),half=releaseLevel(48,false);
+    float caught=releaseLevel(0,true),sustained=releaseLevel(127,false);
+    CHECK(dry<half && half<sustained && dry<caught && caught<sustained);
+    std::vector<Sample> strings;
+    for (int part=0;part<8;++part) {
+        Sample s{60,part,48000,std::vector<float>(512,.25f),std::vector<float>(512,-.2f)};
+        s.kind=Sample::Kind::bowed;
+        strings.push_back(std::move(s));
+    }
+    e.prepare(layers,48000,1);
+    e.useStrings(true);
+    e.mapStrings(strings);
+    for (int n=21;n<=108;++n) {
+        e.panic();
+        e.midi(144,n,80);
+        for(int i=0;i<8;++i) block();
+        CHECK(a[240]>0 && b[240]<0 && e.active()<=4);
+    }
+    e.midi(128,108,0);
+    for(int i=0;i<360;++i) block();
+    CHECK(e.active()==0);
     std::cout<<"All engine checks passed\n";
 }

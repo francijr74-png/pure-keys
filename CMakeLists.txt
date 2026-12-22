@@ -24,12 +24,12 @@ endif()
 juce_add_plugin(PureKeys PRODUCT_NAME "Pure Keys" COMPANY_NAME "Pure Keys"
   BUNDLE_ID audio.purekeys.instrument PLUGIN_MANUFACTURER_CODE Pkey PLUGIN_CODE PkAl
   FORMATS ${formats} IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE)
-juce_add_binary_data(PianoArt SOURCES assets/grand.png)
+juce_add_binary_data(PianoArt SOURCES assets/grand.png assets/strings.png)
 set_target_properties(PianoArt PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(PureKeys PRIVATE PianoArt)
 target_sources(PureKeys PRIVATE src/Instrument.cpp)
 target_compile_definitions(PureKeys PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_link_libraries(PureKeys PRIVATE juce::juce_audio_utils)
+target_link_libraries(PureKeys PRIVATE juce::juce_audio_utils juce::juce_dsp)
 
 add_executable(instrument_tests tests/instrument.cpp)
 target_link_libraries(instrument_tests PRIVATE PureKeys)

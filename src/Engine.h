@@ -10,7 +10,7 @@ struct Sample {
     int root, layer;
     double rate;
     std::vector<float> left, right;
-    enum class Kind { attack, release, harmonic } kind=Kind::attack;
+    enum class Kind { attack, release, harmonic, pedal, bowed } kind=Kind::attack;
     // Independent 256-frame scales preserve quiet decays with two bytes per channel.
     struct Block {
         float scale{};
@@ -36,6 +36,15 @@ struct Sample {
         std::vector<float>().swap(left);
         std::vector<float>().swap(right);
     }
+    // Four-point Catmull-Rom interpolation, with linear endpoints.
+    float interpolate(double pos,int ch) const noexcept {
+        if (pos>=size()-1) return 0;
+        auto i=size_t(pos);
+        float f=float(pos-i), b=at(i,ch), c=at(i+1,ch);
+        if (!i || i+2>=size()) return b+f*(c-b);
+        float a=at(i-1,ch), d=at(i+2,ch);
+        return b+.5f*f*(c-a+f*(2*a-5*b+4*c-d+f*(3*(b-c)+d-a)));
+    }
     size_t size() const noexcept { return blocks.empty() ? left.size() : frames; }
     float at(size_t i,int channel) const noexcept {
         if (blocks.empty()) return (channel ? right : left)[i];
@@ -54,16 +63,49 @@ class Engine {
         float phase{}, increment{}, swell{};
         float gain{}, envelope{}, lastL{}, lastR{}, damping{};
         int velocity{};
+        const Sample* neighbour{};
+        float mix{}, primary=1, holdGain=1;
+        double loopStart{}, loopEnd{}, overlap{};
     };
     std::array<Voice, 128> voices{};
     float wave[2049]{}, pad{}, padRate{}, swellRate{};
-    bool pedals[16]{};
+    bool pedals[16]{}, strings{};
+    int depth[16]{}, pedalVariation[2]{};
+    const Sample* noises[2][2]{};
+    const Sample* sections[4][2][88]{};
     const Sample* zones[88][16]{};
     const Sample* releases[88]{};
     const Sample* harmonics[88][3]{};
     bool acoustic{};
     float resonance=1;
     uint64_t time{};
+
+    // Two octaves of damped string modes driven by the actual bridge signal.
+    struct Mode { float cosine{},sine{},real{},imag{}; };
+    Mode modes[24]{};
+    float freeDecay{},mutedDecay{},coupling{};
+    void ring(float* left,float* right,int frames) noexcept {
+        if (!acoustic || strings) return;
+        int pressure=*std::max_element(depth,depth+16);
+        bool open[24]{};
+        for (const auto& v:voices)
+            if (v.sample && v.held && v.sample->kind==Sample::Kind::attack)
+                open[(v.key+24)%24]=true;
+        float loss=mutedDecay+(freeDecay-mutedDecay)*std::min(1.f,pressure/64.f);
+        for (int k=0;k<24;++k) {
+            auto& m=modes[k];
+            if (!pressure && !open[k] && std::abs(m.real)+std::abs(m.imag)<1e-8f) continue;
+            float decayFactor=open[k] ? freeDecay : loss;
+            float excitation=coupling*resonance*(open[k] ? 1.f : pressure/127.f);
+            for (int i=0;i<frames;++i) {
+                float re=m.real*m.cosine-m.imag*m.sine;
+                m.imag=decayFactor*(m.real*m.sine+m.imag*m.cosine);
+                m.real=decayFactor*re+(left[i]+right[i])*excitation;
+                left[i]+=m.real*(k%2 ? .65f : 1.f);
+                right[i]+=m.real*(k%2 ? 1.f : .65f);
+            }
+        }
+    }
 
     // Use only free slots for mechanical noises and sympathetic strings.
     void extra(const Sample* sample,int key,int ch,float gain) noexcept {
@@ -78,7 +120,15 @@ class Engine {
         }
     }
     void damp(Voice& v) noexcept {
-        if (!v.sample || v.releasing || v.sample->kind!=Sample::Kind::attack) return;
+        if (!v.sample) return;
+        if (v.sample->kind==Sample::Kind::bowed) { v.releasing=true; return; }
+        if (v.sample->kind!=Sample::Kind::attack) return;
+        if (acoustic) {
+            float fraction=std::min(1.f,depth[v.channel]/63.f);
+            double seconds=(.035+.055*(108-v.key)/87.)*(1+7*fraction*fraction);
+            v.damping=float(std::exp(-1/(rate*seconds)));
+        }
+        if (v.releasing) return;
         if (acoustic && v.key>=89) return;
         v.releasing=true;
         if (!acoustic) return;
@@ -95,7 +145,7 @@ class Engine {
         auto* best = &voices.front();
         for (auto& v : voices) {
             if (!v.sample) return v;
-            auto priority = [](const Voice& x) { return x.sample->kind!=Sample::Kind::attack ? -1 : x.releasing ? 0 : x.held ? 2 : 1; };
+            auto priority = [](const Voice& x) { return x.sample->kind!=Sample::Kind::attack && x.sample->kind!=Sample::Kind::bowed ? -1 : x.releasing ? 0 : x.held ? 2 : 1; };
             if (priority(v) < priority(*best) ||
                 (priority(v) == priority(*best) && v.age < best->age)) best = &v;
         }
@@ -105,14 +155,39 @@ class Engine {
         return *best;
     }
 public:
+    void useStrings(bool enabled) noexcept {
+        if (enabled!=strings) for (auto& m:modes) m.real=m.imag=0;
+        strings=enabled;
+    }
+    void mapStrings(const std::vector<Sample>& samples) noexcept {
+        for (auto& section:sections)
+            for (auto& layer:section) std::fill_n(layer,88,nullptr);
+        for (const auto& s:samples) {
+            if (s.kind!=Sample::Kind::bowed || s.layer<0 || s.layer>=8 || s.size()<16) continue;
+            auto& layer=sections[s.layer/2][s.layer%2];
+            for (int i=0;i<88;++i)
+                if (!layer[i] || std::abs(i+21-s.root)<std::abs(i+21-layer[i]->root)) layer[i]=&s;
+        }
+    }
     // The immutable bank must outlive playback. Call only while stopped.
     void prepare(const std::vector<Sample>& bank, double hz, float level) {
         rate = hz;
+        freeDecay=float(std::exp(-1/(rate*.46)));
+        mutedDecay=float(std::exp(-1/(rate*.026)));
+        coupling=float(.38/rate);
+        for (int k=0;k<24;++k) {
+            double a=6.283185307179586*440*std::exp2((k+48-69)/12.)/rate;
+            modes[k]={float(std::cos(a)),float(std::sin(a))};
+        }
         acoustic=false;
+        std::fill_n(depth,16,0);
+        for (auto& pair:noises) std::fill_n(pair,2,nullptr);
         std::fill_n(releases,88,nullptr);
         for (auto& row:harmonics) std::fill_n(row,3,nullptr);
         for (const auto& s:bank) {
             if (s.root<21 || s.root>108 || s.size()<2) continue;
+            if (s.kind==Sample::Kind::pedal && s.layer>=0 && s.layer<4)
+                noises[s.layer/2][s.layer%2]=&s;
             if (s.kind==Sample::Kind::release) {
                 releases[s.root-21]=&s;
                 acoustic=true;
@@ -163,10 +238,25 @@ public:
         if (value < 0 || value > 127) return;
         if (type == 176) {
             if (key == 64 || key == 121) {
-                pedals[ch] = key == 64 && value >= 64;
-                if (!pedals[ch])
-                    for (auto& v : voices)
-                        if (v.channel == ch && !v.held) damp(v);
+                bool wasDown=pedals[ch];
+                depth[ch]=key==64 ? value : 0;
+                pedals[ch]=depth[ch]>=64;
+                if (!strings && key==64 && wasDown!=pedals[ch]) {
+                    int down=pedals[ch] ? 1 : 0;
+                    int variant=pedalVariation[down];
+                    pedalVariation[down]^=1;
+                    extra(noises[down][variant],60,ch,.032f);
+                }
+                for (auto& v:voices) {
+                    if (!v.sample || v.channel!=ch || v.held) continue;
+                    if (!pedals[ch]) damp(v);
+                    else if (!wasDown && acoustic && v.releasing &&
+                             v.sample->kind==Sample::Kind::attack && v.envelope>.025f) {
+                        // Recapture the remaining energy without restarting the attack.
+                        v.holdGain=v.envelope;
+                        v.releasing=false;
+                    }
+                }
             } else if (key == 123 || key == 120) {
                 for (auto& v : voices)
                     if (v.channel == ch) {
@@ -182,16 +272,56 @@ public:
             for (auto& v : voices)
                 if (v.key == key && v.channel == ch && v.held) {
                     v.held = false;
-                    if (acoustic)
+                    if (acoustic && v.sample->kind==Sample::Kind::attack)
                         extra(releases[key-21],key,ch,.018f*v.gain*float(std::exp(-.23*v.pos/(v.step*rate))));
                     if (!pedals[ch]) damp(v);
                 }
         } else if (type == 144) {
-            auto* s = zones[key-21][acoustic ? salamanderLayer(value) : value/8];
+            if (strings) {
+                // Equal-power blends between adjacent desks and bow dynamics.
+                constexpr int edges[]={40,54,68};
+                float dynamic=std::clamp((value-32)/80.f,0.f,1.f);
+                for (int desk=0;desk<4;++desk) {
+                    float part=1;
+                    if (desk>0) part=std::min(part,(key-edges[desk-1]+5)/10.f);
+                    if (desk<3) part=std::min(part,(edges[desk]+5-key)/10.f);
+                    if (part<=0) continue;
+                    for (int layer=0;layer<2;++layer) {
+                        auto* s=sections[desk][layer][key-21];
+                        float weight=part*(layer ? dynamic : 1-dynamic);
+                        if (!s || weight<=0) continue;
+                        auto& v=acquire();
+                        v={s,key,ch,true,false,++time};
+                        v.step=s->rate/rate*std::exp2((key-s->root)/12.);
+                        v.increment=float(2048*440*std::exp2((key-69)/12.)/rate);
+                        v.gain=.52f*std::sqrt(weight*value/127.f);
+                        v.damping=float(std::exp(-1/(rate*.15)));
+                        v.loopStart=.24*s->size();
+                        v.loopEnd=.74*s->size();
+                        v.overlap=.09*s->size();
+                    }
+                }
+                return;
+            }
+            int index=acoustic ? salamanderLayer(value) : value/8;
+            auto* s = zones[key-21][index];
             if (!s) return;
             auto& v = acquire();
             v = {s, key, ch, true, false, ++time};
             v.velocity=value;
+            if (acoustic) {
+                // Crossfade within two velocity steps on each side of a boundary.
+                int adjacent=salamanderLayer(std::min(127,value+2));
+                if (adjacent==index) adjacent=salamanderLayer(std::max(1,value-2));
+                auto* other=zones[key-21][adjacent];
+                if (other && other!=s && other->root==s->root && other->rate==s->rate) {
+                    int direction=adjacent>index ? 1 : -1;
+                    float weight=salamanderLayer(value+direction)==index ? .125f : .375f;
+                    v.neighbour=other;
+                    v.mix=std::sqrt(weight);
+                    v.primary=std::sqrt(1-weight);
+                }
+            }
             v.increment = float(2048*440*std::exp2((key-69)/12.)/rate);
             v.step = s->rate / rate * std::exp2((key-s->root)/12.0);
             v.damping=acoustic ? float(std::exp(-1/(rate*(.035+.055*(108-key)/87.)))) : decay;
@@ -214,6 +344,8 @@ public:
 
     void panic() noexcept {
         voices={};
+        for (auto& m:modes) m.real=m.imag=0;
+        std::fill_n(depth,16,0);
         tailL=tailR=0;
         std::fill_n(pedals,16,false);
     }
@@ -236,13 +368,19 @@ public:
             float blend=pad;
             for (int i = 0; i < frames; ++i) {
                 if (v.pos >= s.size()-1) { v = {}; break; }
-                auto p = size_t(v.pos);
-                float f = float(v.pos-p);
-                v.envelope = v.releasing ? v.envelope * v.damping : std::min(1.f, v.envelope+attack);
+                if (v.loopEnd && v.pos>=v.loopEnd) v.pos-=v.loopEnd-v.loopStart-v.overlap;
+                v.envelope = v.releasing ? v.envelope * v.damping : std::min(v.holdGain, v.envelope+attack);
                 if (v.releasing && v.envelope < .00001f) { v = {}; break; }
                 auto read = [&](int channel) {
-                    float x=s.at(p,channel);
-                    return (x + f*(s.at(p+1,channel)-x)) * v.gain * v.envelope;
+                    float x=s.interpolate(v.pos,channel);
+                    if (v.neighbour)
+                        x=v.primary*x+v.mix*v.neighbour->interpolate(v.pos,channel);
+                    if (v.loopEnd && v.pos>v.loopEnd-v.overlap) {
+                        double offset=v.pos-v.loopEnd+v.overlap;
+                        float t=float(offset/v.overlap);
+                        x=std::sqrt(1-t)*x+std::sqrt(t)*s.interpolate(v.loopStart+offset,channel);
+                    }
+                    return x*v.gain*v.envelope;
                 };
                 blend+=padRate*(padTarget-blend);
                 v.swell+=swellRate*(1-v.swell);
@@ -250,7 +388,7 @@ public:
                     int k=int(index);
                     return wave[k]+(index-k)*(wave[k+1]-wave[k]);
                 };
-                float amount=s.kind==Sample::Kind::attack ?
+                float amount=s.kind==Sample::Kind::bowed ? .05f*v.gain*v.envelope*v.swell*blend : s.kind==Sample::Kind::attack ?
                     (acoustic ? .085f : .32f)*v.gain*v.envelope*v.swell*blend : 0.f;
                 float a=oscillator(v.phase);
                 float b=oscillator(v.phase<1024 ? v.phase*2 : v.phase*2-2048);
@@ -261,6 +399,7 @@ public:
                 v.pos += v.step;
             }
         }
+        ring(left,right,frames);
         for (int i = 0; i < frames; ++i) {
             pad+=padRate*(padTarget-pad);
             volume += smooth * (target-volume);

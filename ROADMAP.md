@@ -6,11 +6,11 @@ Validate the three macOS bundles, Logic AU discovery, a VST3 host, MIDI devices 
 
 ## Acoustic piano
 
-Verify tuning and listen across every key. Add background loading and bounded disk streaming for the full library. Improve interpolation, layer transitions, velocity curves, release samples, sympathetic resonance and pedal noise. Test in offline DAW renders and disconnected standalone sessions.
+Verify tuning and listen across every key. Add background loading and bounded disk streaming for the full library. Listen for layer transitions, validate half-pedal calibration on hardware and tune resonance and pedal noise. Test in offline DAW renders and disconnected standalone sessions.
 
 ## Studio and worship
 
-Add parametric EQ, studio reverb, atmospheric pads, MIDI mapping and seamless preset transitions. Refine the initial preset controls and validate level matching with acoustic samples.
+Add user-adjustable EQ, measured room impulses, MIDI mapping, legato transitions and short string articulations. Refine the initial preset controls and validate level matching with acoustic samples.
 
 | Alpha preset | Musical target |
 | --- | --- |
@@ -19,6 +19,7 @@ Add parametric EQ, studio reverb, atmospheric pads, MIDI mapping and seamless pr
 | Intimate | Soft, close dynamics |
 | Presence | Piano with atmospheric pads |
 | Majesty | Bright live projection |
+| Pure Strings | Sustained chamber strings |
 
 ## Release preparation
 
