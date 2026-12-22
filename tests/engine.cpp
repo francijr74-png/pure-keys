@@ -1,0 +1,58 @@
+#include "Engine.h"
+#include <iostream>
+#include <cstdlib>
+#define CHECK(x) do { if (!(x)) { std::cerr << "Failed line " << __LINE__ << " " #x << '\n'; std::exit(1); } } while(false)
+
+int main() {
+    using namespace pure;
+    std::vector<Sample> bank;
+    for (int l : {1,16})
+        bank.push_back({60,l,48000,std::vector<float>(40000,l==1?.25f:1.f),
+                        std::vector<float>(40000,-.5f)});
+    Engine e;
+    float a[256], b[256];
+    auto block = [&](float volume=1) { e.render(a,b,256,volume); };
+    for (int key=21;key<=108;++key) {
+        e.prepare(bank,48000,1);
+        e.midi(144,key,127);
+        block();
+        CHECK(a[128]>.17f && b[128]<-.08f);
+    }
+    e.prepare(bank,48000,1);
+    e.midi(144,20,127);
+    e.midi(144,109,127);
+    block();
+    CHECK(!e.active() && a[0]==0);
+    e.midi(144,60,32);
+    block();
+    CHECK(std::abs(a[128]-.18f*.25f*32/127)<.00001f);
+    e.midi(176,64,64);
+    e.midi(144,60,0);
+    e.midi(177,64,0);
+    for(int i=0;i<60;++i) block();
+    CHECK(e.active()==1);
+    e.midi(176,64,63);
+    for(int i=0;i<60;++i) block();
+    CHECK(!e.active());
+    for(int i=0;i<127;++i) e.midi(144,60,1);
+    e.midi(145,60,127);
+    block();
+    e.midi(129,60,0);
+    e.midi(146,60,127);
+    CHECK(e.active()==128);
+    e.midi(178,120,0);
+    CHECK(e.active()==127);
+    for(int i=0;i<2000;++i) e.midi(144,60,127);
+    block();
+    CHECK(e.active()==128 && std::isfinite(a[255]));
+    for(int i=0;i<20;++i) block(0);
+    CHECK(std::abs(a[255])<.0001f);
+    bank[0].left[1]=1;
+    e.prepare(bank,96000,1);
+    e.midi(144,60,1);
+    block();
+    CHECK(std::abs(a[1]/a[0]-5)<.0001f);
+    for(int i=0;i<320;++i) block();
+    CHECK(!e.active());
+    std::cout<<"All engine checks passed\n";
+}

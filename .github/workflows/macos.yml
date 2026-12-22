@@ -1,0 +1,26 @@
+name: macOS ARM64
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Apple Silicon
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+      - name: Build standalone, AU, VST3 and tests
+        run: cmake --build build --parallel 2
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Preserve bundle contents and permissions
+        run: |
+          cd build/PureKeys_artefacts/Release
+          for item in Standalone/*.app AU/*.component VST3/*.vst3; do
+            lipo -verify_arch arm64 "$item/Contents/MacOS/Pure Keys"
+          done
+          tar -czf "$GITHUB_WORKSPACE/PureKeys-arm64.tar.gz" Standalone AU VST3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PureKeys-arm64
+          path: PureKeys-arm64.tar.gz
