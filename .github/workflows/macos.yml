@@ -1,4 +1,4 @@
-name: macOS Monterey 12 Universal
+name: macOS Monterey 12 Apple Silicon Release
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -8,12 +8,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-latest
+          - runner: macos-15
             arch: arm64
-            label: arm64
-          - runner: macos-15-intel
-            arch: "x86_64;arm64"
-            label: monterey-universal
+            label: monterey-arm64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
