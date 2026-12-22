@@ -39,8 +39,26 @@ workflows:
             codesign --verify --deep --strict "$item"
           done
           mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
-          cp -R AU/*.component "$HOME/Library/Audio/Plug-Ins/Components/"
+          component="$HOME/Library/Audio/Plug-Ins/Components/Pure Keys.component"
+          ditto "AU/Pure Keys.component" "$component"
+          /usr/libexec/PlistBuddy -c "Print :AudioComponents" "$component/Contents/Info.plist"
+          codesign --verify --deep --strict "$component"
+          touch "$component" "$HOME/Library/Audio/Plug-Ins/Components"
           killall -9 AudioComponentRegistrar || true
+          # The registrar scans asynchronously after a new component is installed.
+          # Poll for the actual component before running full native validation.
+          registered=0
+          for attempt in $(seq 1 15); do
+            sleep 2
+            auval -a > "$CM_BUILD_DIR/au-components.txt" 2>&1 || true
+            if grep -Eq 'aumu[[:space:]]+PkAl[[:space:]]+Pkey' "$CM_BUILD_DIR/au-components.txt"; then
+              registered=1
+              break
+            fi
+            echo "Waiting for PURE KEYS Audio Unit registration ($attempt/15)"
+          done
+          cat "$CM_BUILD_DIR/au-components.txt"
+          test "$registered" = 1
           auval -v aumu PkAl Pkey
           tar -czf "$CM_BUILD_DIR/PureKeys-monterey-arm64.tar.gz" Standalone AU VST3 PureKeys.png Install-Salamander.command Install-Upright.command THIRD_PARTY.md
           tar -tzf "$CM_BUILD_DIR/PureKeys-monterey-arm64.tar.gz" >/dev/null
