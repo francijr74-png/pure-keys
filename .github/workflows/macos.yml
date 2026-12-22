@@ -34,7 +34,10 @@ jobs:
       - name: Preserve bundle contents and permissions
         run: |
           cd build/PureKeys_artefacts/Release
-          cp "$GITHUB_WORKSPACE/scripts/Install-Salamander.command" "$GITHUB_WORKSPACE/THIRD_PARTY.md" .
+          cp "$GITHUB_WORKSPACE/scripts/Install-Salamander.command" "$GITHUB_WORKSPACE/scripts/Install-Upright.command" "$GITHUB_WORKSPACE/THIRD_PARTY.md" .
+          app="Standalone/Pure Keys.app"
+          icon=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "$app/Contents/Info.plist")
+          test -f "$app/Contents/Resources/$icon" || test -f "$app/Contents/Resources/$icon.icns"
           for item in Standalone/*.app AU/*.component VST3/*.vst3; do
             binary="$item/Contents/MacOS/Pure Keys"
             lipo "$binary" -verify_arch arm64
@@ -43,7 +46,7 @@ jobs:
             fi
             otool -l "$binary" | awk '/ minos / {print; if ($2+0 > 12.0) bad=1; found=1} END {exit (bad || !found)}'
           done
-          tar -czf "$GITHUB_WORKSPACE/PureKeys-${{ matrix.label }}.tar.gz" Standalone AU VST3 PureKeys.png Install-Salamander.command THIRD_PARTY.md
+          tar -czf "$GITHUB_WORKSPACE/PureKeys-${{ matrix.label }}.tar.gz" Standalone AU VST3 PureKeys.png Install-Salamander.command Install-Upright.command THIRD_PARTY.md
       - uses: actions/upload-artifact@v4
         with:
           name: PureKeys-${{ matrix.label }}

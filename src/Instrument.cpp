@@ -6,7 +6,7 @@
 #include "TineEngine.h"
 #include "KnobLook.h"
 
-struct Patch { const char* name; float values[3]; float curve, resonance; pure::Arrangement parts{}; int eq=5; const char* description=""; int padStyle=0; int tineStyle=-1; };
+struct Patch { const char* name; float values[3]; float curve, resonance; pure::Arrangement parts{}; int eq=5; const char* description=""; int padStyle=0; int tineStyle=-1; bool upright=false; };
 constexpr Patch patches[]{
     {"Pure Grand",{.5f,.12f,0},1.f,1.f},
     {"Glory Grand",{.31f,.44f,.35f},1.13f,1.3f,{},1,"Warm piano / Analog bed",0},
@@ -55,7 +55,8 @@ constexpr Patch patches[]{
     {"Red Worship",{.44f,.55f,.65f},1,1,{},1,"Acoustic grand / Warm ambient pad",0},
     {"Heaven Tines",{.35f,.58f,.66f},1,0,{0,3,0,.3f,.35f,8,false},5,"Velvet electric piano / Airy pad",1,1},
     {"Gospel Stage",{.67f,.38f,.45f},.95f,0,{0,3,0,.3f,.35f,8,false},0,"Gospel electric piano / Majestic pad",3,4},
-    {"Red Atmosphere",{.48f,.73f,.78f},1,0,{0,3,0,.3f,.35f,8,false},5,"Digital electric piano / Expansive pad",4,5}
+    {"Red Atmosphere",{.48f,.73f,.78f},1,0,{0,3,0,.3f,.35f,8,false},5,"Digital electric piano / Expansive pad",4,5},
+    {"Red Upright",{.46f,.24f,.15f},1.f,0,{},0,"Sampled Kawai upright / Intimate acoustic tone",0,-1,true}
 };
 constexpr int patchCount=int(std::size(patches));
 constexpr int redStart=34;
@@ -73,12 +74,14 @@ public:
     std::shared_ptr<const pure::Bank> bank;
     bool synthetic{};
     std::shared_ptr<const pure::Bank> orchestra=pure::library(true);
+    std::shared_ptr<const pure::Bank> uprightBank=pure::library(false,true);
     AudioParameterFloat *level, *tone, *reverb, *pad, *balance;
     Effects effects;
     std::atomic<int> selected{};
     std::atomic<uint64_t> favorites{};
     bool available(int index) const {
         if (index<0 || index>=patchCount) return false;
+        if(patches[index].upright)return !uprightBank->empty();
         const auto& mix=patches[index].parts;
         return mix.gain==0 || (!orchestra->empty() && (!mix.piano || !synthetic));
     }
@@ -121,6 +124,7 @@ public:
         pads.prepare(hz);
         tines.prepare(hz);
         engine.mapStrings(*orchestra);
+        engine.mapUpright(*uprightBank);
         effects.prepare(hz,tone->get(),reverb->get(),level->get());
         std::fill_n(previous,88,0);
     }
@@ -136,6 +140,7 @@ public:
         int program=selected.load();
         const auto& patch=patches[program];
         engine.arrange(patch.parts);
+        engine.selectUpright(patch.upright);
         engine.setBlend(program>=11,2*balance->get());
         effects.voice(program<5 ? program : patch.eq);
         engine.setResonance(patch.resonance);
@@ -250,7 +255,7 @@ class Panel final : public AudioProcessorEditor, private Timer {
                 started=true;
                 String name=patches[i].name;
                 if (!piano.available(i))
-                    name+=piano.orchestra->empty() ? " (install strings)" : " (install piano)";
+                    name+=patches[i].upright ? " (install upright)" : piano.orchestra->empty() ? " (install strings)" : " (install piano)";
                 browser.addItem(name,i+1);
                 browser.setItemEnabled(i+1,piano.available(i));
             }

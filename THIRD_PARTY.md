@@ -21,3 +21,8 @@ Before external distribution, select compatible project and dependency licenses,
 ## Pure Strings
 
 [Versilian Studios Chamber Orchestra 2 Community Edition](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e) is published under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). Recorded by Sam Gossner and Simon Dalzell with sample cutting by Elan Hickler / Soundemote. Pure Strings selects sustained vibrato takes, trims silence, balances levels, remaps them and converts them to FLAC. The derivative library is supplied separately under CC0. Generated instrument illustrations are decorative.
+
+
+## Red Upright
+
+[Upright Piano KW](https://github.com/freepats/upright-piano-KW/tree/570f6c60ed2eff67accad3b85d5b452e57a3ad28) (2022-02-21) is a stereo, two-dynamic-layer Kawai upright library recorded by Gonzalo and Roberto for FreePats and released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The optional installer downloads the pinned library separately and preserves its license, README and SFZ. Pure Keys maps its two layers and sustain loops to its existing playback engine; samples are not committed to the project. The app icon is newly generated original artwork.

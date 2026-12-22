@@ -18,6 +18,7 @@ struct Sample {
     };
     std::vector<Block> blocks;
     size_t frames{};
+    int loopStart{},loopEnd{}; // optional upright sustain loop, in source frames
     void compact() {
         frames=left.size();
         blocks.resize((frames+255)/256);
@@ -74,7 +75,7 @@ class Engine {
         const Sample* neighbour{};
         float mix{}, primary=1, holdGain=1;
         float bowAttack{}, stringLevel=1;
-        bool adjustable{};
+        bool adjustable{}, upright{};
         double loopStart{}, loopEnd{}, overlap{};
     };
     std::array<Voice, 128> voices{};
@@ -87,6 +88,8 @@ class Engine {
     const Sample* noises[2][2]{};
     const Sample* sections[4][2][88]{};
     const Sample* zones[88][16]{};
+    const Sample* uprightZones[88][2]{};
+    bool uprightSelected{};
     const Sample* releases[88]{};
     const Sample* harmonics[88][3]{};
     bool acoustic{};
@@ -98,7 +101,7 @@ class Engine {
     Mode modes[24]{};
     float freeDecay{},mutedDecay{},coupling{};
     void ring(float* left,float* right,int frames) noexcept {
-        if (!acoustic || strings) return;
+        if (!acoustic || strings || uprightSelected) return;
         int pressure=*std::max_element(depth,depth+16);
         bool open[24]{};
         for (const auto& v:voices)
@@ -136,6 +139,7 @@ class Engine {
         if (!v.sample) return;
         if (v.sample->kind==Sample::Kind::bowed) { v.releasing=true; return; }
         if (v.sample->kind!=Sample::Kind::attack) return;
+        if (v.upright) {v.releasing=true; return;}
         if (acoustic) {
             float fraction=std::min(1.f,depth[v.channel]/63.f);
             double seconds=(.035+.055*(108-v.key)/87.)*(1+7*fraction*fraction);
@@ -211,6 +215,20 @@ public:
     void useStrings(bool enabled) noexcept {
         arrange(enabled ? Arrangement{0,3,1,.002f,.15f,5,false} : Arrangement{});
     }
+    void selectUpright(bool enabled) noexcept {
+        if(uprightSelected!=enabled)for(auto& m:modes)m.real=m.imag=0;
+        uprightSelected=enabled;
+    }
+    void mapUpright(const std::vector<Sample>& samples) noexcept {
+        for(auto& row:uprightZones)std::fill_n(row,2,nullptr);
+        for(auto& s:samples){
+            if(s.root<21||s.root>108||s.layer<1||s.layer>2||s.size()<2)continue;
+            for(int key=21;key<=108;++key){
+                auto& zone=uprightZones[key-21][s.layer-1];
+                if(!zone||std::abs(key-s.root)<std::abs(key-zone->root))zone=&s;
+            }
+        }
+    }
     void mapStrings(const std::vector<Sample>& samples) noexcept {
         for (auto& section:sections)
             for (auto& layer:section) std::fill_n(layer,88,nullptr);
@@ -232,6 +250,7 @@ public:
             modes[k]={float(std::cos(a)),float(std::sin(a))};
         }
         acoustic=false;
+        uprightSelected=false;
         std::fill_n(depth,16,0);
         for (auto& pair:noises) std::fill_n(pair,2,nullptr);
         std::fill_n(releases,88,nullptr);
@@ -293,7 +312,7 @@ public:
                 bool wasDown=pedals[ch];
                 depth[ch]=key==64 ? value : 0;
                 pedals[ch]=depth[ch]>=64;
-                if (!strings && key==64 && wasDown!=pedals[ch]) {
+                if (!strings && !uprightSelected && key==64 && wasDown!=pedals[ch]) {
                     int down=pedals[ch] ? 1 : 0;
                     int variant=pedalVariation[down];
                     pedalVariation[down]^=1;
@@ -302,7 +321,7 @@ public:
                 for (auto& v:voices) {
                     if (!v.sample || v.channel!=ch || v.held) continue;
                     if (!pedals[ch]) damp(v);
-                    else if (!wasDown && acoustic && v.releasing &&
+                    else if (!wasDown && acoustic && !v.upright && v.releasing &&
                              v.sample->kind==Sample::Kind::attack && v.envelope>.025f) {
                         // Recapture the remaining energy without restarting the attack.
                         v.holdGain=v.envelope;
@@ -324,7 +343,7 @@ public:
             for (auto& v : voices)
                 if (v.key == key && v.channel == ch && v.held) {
                     v.held = false;
-                    if (acoustic && v.sample->kind==Sample::Kind::attack)
+                    if (acoustic && !v.upright && v.sample->kind==Sample::Kind::attack)
                         extra(releases[key-21],key,ch,.018f*v.gain*float(std::exp(-.23*v.pos/(v.step*rate))));
                     if (!pedals[ch]) damp(v);
                 }
@@ -336,6 +355,22 @@ public:
                     playSections(key,doubled,ch,value,mix.gain*mix.octave);
                 }
                 if (!mix.piano) return;
+            }
+            if(uprightSelected) {
+                const int layer=value>80 ? 1 : 0;
+                const auto* s=uprightZones[key-21][layer];
+                if(!s)return;
+                auto& v=acquire();
+                v={s,key,ch,true,false,++time};
+                v.upright=true;v.velocity=value;
+                v.step=s->rate/rate*std::exp2((key-s->root)/12.);
+                v.increment=float(2048*440*std::exp2((key-69)/12.)/rate);
+                v.gain=.34f*std::sqrt(value/127.f);
+                v.damping=float(std::exp(-1/(rate*.105)));
+                if(s->loopStart>0 && s->loopEnd>s->loopStart+256 && size_t(s->loopEnd)<s->size()-1){
+                    v.loopStart=s->loopStart;v.loopEnd=s->loopEnd;v.overlap=128;
+                }
+                return;
             }
             int index=acoustic ? salamanderLayer(value) : value/8;
             auto* s = zones[key-21][index];
@@ -365,7 +400,7 @@ public:
                 int layer=2;
                 if (pedals[ch]) extra(harmonics[key-21][layer],key,ch,resonance*v.gain*.85f);
                 else for (const auto& other:voices) {
-                    if (!other.held || other.channel!=ch || other.sample->kind!=Sample::Kind::attack) continue;
+                    if (!other.held || other.upright || other.channel!=ch || other.sample->kind!=Sample::Kind::attack) continue;
                     int interval=std::abs(key-other.key);
                     if (interval==12 || interval==19 || interval==24) {
                         extra(harmonics[other.key-21][layer],other.key,ch,resonance*v.gain*.4f);

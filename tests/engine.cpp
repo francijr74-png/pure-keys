@@ -146,5 +146,25 @@ int main() {
     e.setBlend(true,0);
     for(int i=0;i<100;++i) block();
     CHECK(std::abs(a[255]-piano)<1e-5f);
+    // Upright uses its own recordings, two dynamics and the same 128-voice pool.
+    std::vector<Sample> upright;
+    for(int layer:{1,2}){
+        Sample s{60,layer,48000,std::vector<float>(4096,layer==1?.2f:.8f),
+                 std::vector<float>(4096,layer==1?-.2f:-.8f)};
+        s.loopStart=512;s.loopEnd=3500;upright.push_back(std::move(s));
+    }
+    e.prepare(bank,48000,1);e.arrange({});e.mapUpright(upright);e.selectUpright(true);
+    for(int n=21;n<=108;++n){
+        e.panic();e.midi(144,n,55);block();CHECK(a[240]>0 && b[240]<0);
+    }
+    e.panic();e.midi(144,60,55);block();const float soft=a[240];
+    e.panic();e.midi(144,60,110);block();CHECK(a[240]>soft*3);
+    e.midi(176,64,127);e.midi(128,60,0);
+    for(int n=0;n<180;++n)block();
+    CHECK(e.active()==1);
+    e.midi(176,64,0);for(int n=0;n<300;++n)block();
+    CHECK(e.active()==0);
+    e.selectUpright(false);e.midi(144,60,127);block();
+    CHECK(a[240]>.17f);
     std::cout<<"All engine checks passed\n";
 }

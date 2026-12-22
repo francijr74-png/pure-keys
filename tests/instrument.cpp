@@ -115,7 +115,8 @@ int main(int argc, char** argv) {
             }
         }
         CHECK(preview && stop && presets && favorite);
-        CHECK(presets->getNumItems()==48);
+        CHECK(presets->getNumItems()==49);
+        CHECK(presets->isItemEnabled(49)==!pure::library(false,true)->empty());
         // Standalone ambient presets must be audible without any sample library.
         for(int id=30;id<=34;++id) {
             CHECK(presets->isItemEnabled(id));
