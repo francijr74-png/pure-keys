@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Bank.h"
 #include "Effects.h"
+#include "KnobLook.h"
 
 struct Patch { const char* name; float values[3]; };
 constexpr Patch patches[]{
@@ -129,6 +130,7 @@ public:
 class Panel final : public AudioProcessorEditor, private Timer {
     Piano& piano;
     MidiKeyboardComponent keyboard;
+    KnobLook knobLook;
     Slider knobs[4];
     std::unique_ptr<SliderParameterAttachment> attachments[4];
     ComboBox browser;
@@ -184,9 +186,8 @@ public:
             auto& k=knobs[i];
             k.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
             k.setTextBoxStyle(Slider::NoTextBox,false,0,0);
-            k.setColour(Slider::rotarySliderFillColourId,gold);
-            k.setColour(Slider::rotarySliderOutlineColourId,Colour(0xff494849));
-            k.setColour(Slider::thumbColourId,Colours::white);
+            k.setLookAndFeel(&knobLook);
+            k.setRotaryParameters(MathConstants<float>::pi*1.25f,MathConstants<float>::pi*2.75f,true);
             k.setName(params[i]->getName(32));
             k.onValueChange=[this]{ repaint(20,344,760,137); };
             attachments[i]=std::make_unique<SliderParameterAttachment>(*params[i],k);
@@ -221,14 +222,18 @@ public:
         setSize(1000,632);
         startTimerHz(20);
     }
-    ~Panel() override { stopTimer(); piano.keyboard.allNotesOff(0); }
+    ~Panel() override {
+        stopTimer();
+        for (auto& knob : knobs) knob.setLookAndFeel(nullptr);
+        piano.keyboard.allNotesOff(0);
+    }
     void resized() override {
         keyboard.setBounds(32,498,936,108);
         preview.setBounds(48,265,132,38);
         stop.setBounds(815,422,145,36);
         browser.setBounds(372,12,256,34);
         favorite.setBounds(190,265,122,38);
-        for (int i=0;i<4;++i) knobs[i].setBounds(64+i*186,368,92,88);
+        for (int i=0;i<4;++i) knobs[i].setBounds(60+i*186,370,100,90);
     }
     void paint(Graphics& g) override {
         g.fillAll(ink);
