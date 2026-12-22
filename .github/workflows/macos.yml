@@ -1,17 +1,17 @@
-name: macOS Monterey 12 Apple Silicon Release
+name: macOS Monterey 12 Universal Release (Intel runner)
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  # Native Apple Silicon package for macOS 12 and later.
+  # Cross-compile a universal package on a separate Intel runner pool.
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
-            arch: arm64
-            label: monterey-arm64
+          - runner: macos-26-intel
+            arch: "x86_64;arm64"
+            label: monterey-universal
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
