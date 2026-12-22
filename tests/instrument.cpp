@@ -115,7 +115,7 @@ int main(int argc, char** argv) {
             }
         }
         CHECK(preview && stop && presets && favorite);
-        CHECK(presets->getNumItems()==6);
+        CHECK(presets->getNumItems()==17);
         if (argc>=3) {
             auto stream=File(argv[2]).createOutputStream();
             CHECK(stream && stream->setPosition(0));
@@ -188,6 +188,62 @@ int main(int argc, char** argv) {
             CHECK(peak>.01f && peak<1);
             presets->setSelectedId(1,sendNotificationSync);
             midi.addEvent(MidiMessage::noteOn(1,60,.6f),0);
+            p->processBlock(audio,midi);
+        }
+        if (argc==6) {
+            File folder(argv[5]);
+            CHECK(folder.createDirectory().wasOk());
+            for (int id=6;id<=17;++id) {
+                CHECK(presets->isItemEnabled(id));
+                stop->onClick();
+                p->processBlock(audio,midi);
+                presets->setSelectedId(id,sendNotificationSync);
+                auto name=presets->getText();
+                CHECK(name.isNotEmpty());
+                bool blendVisible=false;
+                for (auto* child:editor->getChildren())
+                    if (child->getName()=="Blend") blendVisible=child->isVisible();
+                CHECK(blendVisible==(id>=12));
+                if (id==11 || id==15 || id==16) {
+                    FileOutputStream shot(folder.getChildFile(name+".png"));
+                    CHECK(shot.openedOk() && shot.setPosition(0));
+                    shot.truncate();
+                    CHECK(PNGImageFormat().writeImageToStream(editor->createComponentSnapshot(editor->getLocalBounds()),shot));
+                }
+                auto stream=folder.getChildFile(name+".wav").createOutputStream();
+                CHECK(stream && stream->setPosition(0));
+                stream->truncate();
+                WavAudioFormat format;
+                std::unique_ptr<AudioFormatWriter> writer(format.createWriterFor(stream.get(),48000,2,16,{},0));
+                CHECK(writer);
+                stream.release();
+                constexpr int harmony[][5]={{38,45,57,66,76},{35,47,54,62,74},
+                                             {31,43,59,66,71},{38,50,57,66,74}};
+                int shift=id==9 ? 12 : id==10 ? -12 : 0;
+                float peak=0;
+                for (int block=0;block<1125;++block) {
+                    int bar=block/220,beat=block%220;
+                    if (bar<4) for (int part=0;part<5;++part) {
+                        int n=harmony[bar][part]+shift;
+                        if (beat==6*part)
+                            midi.addEvent(MidiMessage::noteOn(1,n,uint8(61+part*6+bar*5)),0);
+                        if (beat==202+part)
+                            midi.addEvent(MidiMessage::noteOff(1,n),0);
+                    }
+                    p->processBlock(audio,midi);
+                    peak=std::max(peak,audio.getMagnitude(0,512));
+                    CHECK(writer->writeFromAudioSampleBuffer(audio,0,512));
+                }
+                std::cout<<name<<" peak "<<peak<<std::endl;
+                CHECK(peak>.01f && peak<1);
+            }
+            p->getParameters()[4]->setValueNotifyingHost(.27f);
+            MemoryBlock savedMix;
+            p->getStateInformation(savedMix);
+            p->getParameters()[4]->setValueNotifyingHost(.9f);
+            p->setStateInformation(savedMix.getData(),int(savedMix.getSize()));
+            CHECK(std::abs(p->getParameters()[4]->getValue()-.27f)<.001f);
+            midi.addEvent(MidiMessage::noteOn(1,60,.65f),0);
             p->processBlock(audio,midi);
         }
         presets->setSelectedId(4,sendNotificationSync);

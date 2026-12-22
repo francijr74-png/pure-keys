@@ -82,3 +82,24 @@ Choose Pure Grand, Glory Grand, Intimate, Presence or Majesty at the top of the 
 Tone adjusts high frequency detail above roughly 1 kHz. Reverb blends a generated 2.6-second stereo hall impulse response using JUCE partitioned convolution. It includes early reflections and a diffuse tail with frequency-dependent decay. Pad adds a soft stereo harmonic layer that swells with each sample voice and ends with it. Tone and reverb ramp over 80 ms. Pad uses a 40 ms smoothing time constant. Preset changes preserve voices and reverb tails. Double-click a knob to return to its factory default.
 
 To render a synthetic comparison on a machine without a local bank, pass the instrument_tests executable two absolute paths for the editor PNG and the output WAV. The five presets play in menu order for 8 seconds each. The WAV destination will be overwritten.
+
+## Orchestral and worship presets
+
+![Worship blend control](docs/worship.png)
+
+The browser groups the 17 sounds under Piano, Orchestral and Worship. Favorites appear at the top. Install Pure Strings to enable the ensemble presets. The four piano and string combinations also require a local piano bank. Piano and strings share 128 sample voices, so overlaps and octave layers reduce the number of simultaneous notes.
+
+| Orchestral | Arrangement |
+| --- | --- |
+| Pure Strings | Full ensemble |
+| Chamber Strings | Cellos, violas and violins with a shorter release and less room |
+| Warm Strings | Cellos and violas with a gradual attack |
+| High Strings | Violas and violins |
+| Low Strings | Contrabass and cellos |
+| Cinematic Strings | Full ensemble with octave doubling in the middle register |
+
+The six worship sounds are Glory Strings, Heaven Strings, Pure Grand + Strings, Glory Grand + Strings, Intimate Piano + Strings and Majesty Piano + Strings. Glory Strings combines a warm ensemble with a pad. Heaven Strings adds airy octave layers. Intimate Piano uses only cellos and violas, while Majesty adds octave doubling.
+
+**Blend** appears between Pad and Volume on worship presets. At 0% the recorded strings fade out, leaving piano or pad and any remaining reverb tail. At 50% you hear the preset's original balance. At 100% the string gain doubles relative to that balance. Double-click to reset. The knob works on sustained notes, supports automation, stays set between worship presets and saves with the instance. Pad is independent. With a strings-and-pad preset, setting both Blend and Pad to zero leaves no new sound.
+
+For a full library check, pass a fifth argument to instrument_tests after the two PNG/WAV pairs. Use an absolute output directory for the 12 combination renders and three editor snapshots. Existing files with those names will be overwritten.

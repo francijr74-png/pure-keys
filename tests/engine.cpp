@@ -124,5 +124,27 @@ int main() {
     e.midi(128,108,0);
     for(int i=0;i<360;++i) block();
     CHECK(e.active()==0);
+    // A held hybrid note must retain the piano at zero and recover bowed
+    // voices without a fresh MIDI attack. Opposite polarities isolate each layer.
+    std::vector<Sample> steady{{60,8,48000,std::vector<float>(96000,1.f),
+                               std::vector<float>(96000,1.f)}};
+    e.prepare(steady,48000,1);
+    e.arrange({1,2,.5f,.01f,.2f,9,true});
+    e.setBlend(true,0);
+    e.midi(144,60,90);
+    block();
+    float piano=.18f*90/127;
+    CHECK(std::abs(a[255]-piano)<1e-5f && std::abs(b[255]-piano)<1e-5f);
+    e.setBlend(true,1);
+    block();
+    CHECK(a[255]>piano && b[255]<piano);
+    for(int i=0;i<100;++i) block();
+    float normal=a[255]-piano;
+    e.setBlend(true,2);
+    for(int i=0;i<100;++i) block();
+    CHECK(std::abs(a[255]-piano-2*normal)<1e-4f);
+    e.setBlend(true,0);
+    for(int i=0;i<100;++i) block();
+    CHECK(std::abs(a[255]-piano)<1e-5f);
     std::cout<<"All engine checks passed\n";
 }

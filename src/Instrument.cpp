@@ -4,15 +4,28 @@
 #include "Effects.h"
 #include "KnobLook.h"
 
-struct Patch { const char* name; float values[3]; float curve, resonance; };
+struct Patch { const char* name; float values[3]; float curve, resonance; pure::Arrangement parts{}; int eq=5; const char* description=""; };
 constexpr Patch patches[]{
     {"Pure Grand",{.5f,.12f,0},1.f,1.f},
     {"Glory Grand",{.31f,.44f,.19f},1.13f,1.3f},
     {"Intimate",{.18f,.19f,0},1.48f,.72f},
     {"Presence",{.43f,.62f,.76f},1.07f,1.45f},
     {"Majesty",{.76f,.24f,.06f},.79f,.88f},
-    {"Pure Strings",{.46f,.52f,0},1.f,0.f}
+    {"Pure Strings",{.46f,.52f,0},1,0,{0,3,1,.002f,.15f,5,false},5,"Full ensemble  /  Arco vibrato"},
+    {"Chamber Strings",{.52f,.23f,0},1.22f,0,{1,3,.92f,.055f,.11f,3,false},5,"Cellos, violas and violins  /  Close room"},
+    {"Warm Strings",{.28f,.41f,0},1.09f,0,{1,2,.97f,.19f,.23f,10,false},1,"Cellos and violas  /  Warm sustain"},
+    {"High Strings",{.61f,.46f,0},1.04f,0,{2,3,.91f,.11f,.18f,9,false},5,"Violas and violins  /  Upper voices"},
+    {"Low Strings",{.39f,.32f,0},.92f,0,{0,1,.94f,.075f,.17f,8,false},2,"Contrabass and cellos  /  Low register"},
+    {"Cinematic Strings",{.55f,.62f,0},.85f,0,{0,3,.79f,.16f,.3f,7,false,.54f},4,"Full ensemble  /  Octave layers"},
+    {"Glory Strings",{.32f,.56f,.59f},1.06f,0,{0,3,.86f,.24f,.29f,8,false},1,"Warm ensemble  /  Worship pad"},
+    {"Heaven Strings",{.65f,.78f,.82f},1.18f,0,{1,3,.76f,.4f,.38f,8,false,.32f},3,"Airy strings  /  Octaves and pad"},
+    {"Pure Grand + Strings",{.5f,.26f,0},1,1,{0,3,.35f,.28f,.2f,6,true},0,"Natural piano  /  Full strings"},
+    {"Glory Grand + Strings",{.31f,.48f,.19f},1.13f,1.3f,{0,3,.49f,.34f,.28f,8,true},1,"Warm piano  /  Strings and pad"},
+    {"Intimate Piano + Strings",{.21f,.28f,0},1.48f,.72f,{1,2,.27f,.43f,.19f,9,true},2,"Soft piano  /  Cellos and violas"},
+    {"Majesty Piano + Strings",{.74f,.31f,.06f},.79f,.88f,{0,3,.32f,.13f,.18f,6,true,.28f},4,"Bright piano  /  Octave strings"}
 };
+constexpr int patchCount=int(std::size(patches));
+constexpr int favoriteMask=(1<<patchCount)-1;
 
 using namespace juce;
 static_assert(std::atomic<int>::is_always_lock_free && std::atomic<float>::is_always_lock_free);
@@ -23,10 +36,16 @@ public:
     std::shared_ptr<const pure::Bank> bank;
     bool synthetic{};
     std::shared_ptr<const pure::Bank> orchestra=pure::library(true);
-    AudioParameterFloat *level, *tone, *reverb, *pad;
+    AudioParameterFloat *level, *tone, *reverb, *pad, *balance;
     Effects effects;
     std::atomic<int> selected{}, favorites{};
+    bool available(int index) const {
+        if (index<0 || index>=patchCount) return false;
+        const auto& mix=patches[index].parts;
+        return mix.gain==0 || (!orchestra->empty() && (!mix.piano || !synthetic));
+    }
     void choose(int index) {
+        if (!available(index)) return;
         selected.store(index);
         int i=0;
         for (auto* parameter : {tone,reverb,pad}) {
@@ -45,6 +64,7 @@ public:
         addParameter(tone = new AudioParameterFloat(ParameterID{"tone",2},"Tone",0.f,1.f,.5f));
         addParameter(reverb = new AudioParameterFloat(ParameterID{"reverb",2},"Reverb",0.f,1.f,.12f));
         addParameter(pad = new AudioParameterFloat(ParameterID{"pad",2},"Pad",0.f,1.f,0.f));
+        addParameter(balance = new AudioParameterFloat(ParameterID{"stringsBlend",3},"Blend",0.f,1.f,.5f));
         bank = pure::library();
         synthetic = bank->empty();
         if (synthetic) bank = std::make_shared<const pure::Bank>(pure::fixture());
@@ -73,8 +93,9 @@ public:
         if (audio.getNumChannels()<2) { audio.clear(); events.clear(); return; }
         int program=selected.load();
         const auto& patch=patches[program];
-        engine.useStrings(program==5);
-        effects.voice(program);
+        engine.arrange(patch.parts);
+        engine.setBlend(program>=11,2*balance->get());
+        effects.voice(program<5 ? program : patch.eq);
         engine.setResonance(patch.resonance);
         auto send=[&](int status,int key,int value) {
             if ((status&240)==144 && value>0)
@@ -113,17 +134,21 @@ public:
         for (auto* p : {level,tone,reverb,pad}) out.writeFloat(p->get());
         out.writeInt(selected.load());
         out.writeInt(favorites.load());
+        out.writeFloat(balance->get());
     }
     void setStateInformation(const void* data,int bytes) override {
-        if (bytes!=4 && bytes!=24) return;
+        if (bytes!=4 && bytes!=24 && bytes!=28) return;
         MemoryInputStream in(data,static_cast<size_t>(bytes),false);
         for (auto* p : {level,tone,reverb,pad}) {
             float x=in.readFloat();
             if (std::isfinite(x)) p->setValueNotifyingHost(jlimit(0.f,1.f,x));
             if (bytes==4) return;
         }
-        selected.store(jlimit(0,orchestra->empty() ? 4 : 5,in.readInt()));
-        favorites.store(in.readInt()&63);
+        int index=in.readInt();
+        selected.store(available(index) ? index : 0);
+        favorites.store(in.readInt()&favoriteMask);
+        float blend=bytes==28 ? in.readFloat() : .5f;
+        balance->setValueNotifyingHost(std::isfinite(blend) ? jlimit(0.f,1.f,blend) : .5f);
     }
     const String getName() const override { return "Pure Keys"; }
     bool acceptsMidi() const override { return true; }
@@ -144,25 +169,34 @@ class Panel final : public AudioProcessorEditor, private Timer {
     Piano& piano;
     MidiKeyboardComponent keyboard;
     KnobLook knobLook;
-    Slider knobs[4];
-    std::unique_ptr<SliderParameterAttachment> attachments[4];
+    Slider knobs[5];
+    std::unique_ptr<SliderParameterAttachment> attachments[5];
     ComboBox browser;
     TextButton favorite;
     int shown=-1, marked=-1;
     void syncBrowser() {
         shown=piano.selected.load();
         marked=piano.favorites.load();
+        knobs[3].setVisible(shown>=11);
+        resized();
         browser.clear(dontSendNotification);
-        for (int group : {1,0}) {
-            if ((group && !marked) || (!group && marked==63)) continue;
-            browser.addSectionHeading(group ? "Favorites" : "Presets");
-            for (int i=0;i<6;++i)
-                if (((marked>>i)&1)==group) {
-                    bool missing=i==5 && piano.orchestra->empty();
-                    browser.addItem(missing ? "Pure Strings (install library)" : patches[i].name,i+1);
-                    browser.setItemEnabled(i+1,!missing);
-                }
-        }
+        auto group=[&](const char* title,int first,int end,bool pinned=false) {
+            bool started=false;
+            for (int i=first;i<end;++i) {
+                if (bool(marked&(1<<i))!=pinned) continue;
+                if (!started) browser.addSectionHeading(title);
+                started=true;
+                String name=patches[i].name;
+                if (!piano.available(i))
+                    name+=piano.orchestra->empty() ? " (install strings)" : " (install piano)";
+                browser.addItem(name,i+1);
+                browser.setItemEnabled(i+1,piano.available(i));
+            }
+        };
+        group("Favorites",0,patchCount,true);
+        group("Piano",0,5);
+        group("Orchestral",5,11);
+        group("Worship",11,patchCount);
         browser.setSelectedId(shown+1,dontSendNotification);
         favorite.setButtonText(marked&(1<<shown) ? "Favorited" : "Favorite");
         favorite.setColour(TextButton::textColourOffId,marked&(1<<shown) ? gold : Colours::white);
@@ -199,8 +233,8 @@ public:
         keyboard.setColour(MidiKeyboardComponent::whiteNoteColourId,Colour(0xfff3eee4));
         keyboard.setColour(MidiKeyboardComponent::blackNoteColourId,Colour(0xff141416));
         keyboard.setColour(MidiKeyboardComponent::keyDownOverlayColourId,gold.withAlpha(.90f));
-        RangedAudioParameter* params[]={p.tone,p.reverb,p.pad,p.level};
-        for (int i=0;i<4;++i) {
+        RangedAudioParameter* params[]={p.tone,p.reverb,p.pad,p.balance,p.level};
+        for (int i=0;i<5;++i) {
             auto& k=knobs[i];
             k.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
             k.setTextBoxStyle(Slider::NoTextBox,false,0,0);
@@ -251,7 +285,10 @@ public:
         stop.setBounds(815,422,145,36);
         browser.setBounds(372,12,256,34);
         favorite.setBounds(190,265,122,38);
-        for (int i=0;i<4;++i) knobs[i].setBounds(60+i*186,370,100,90);
+        for (int i=0;i<5;++i) {
+            int centre=shown>=11 ? 90+i*148 : 110+std::min(i,3)*186;
+            knobs[i].setBounds(centre-50,370,100,90);
+        }
     }
     void paint(Graphics& g) override {
         g.fillAll(ink);
@@ -271,7 +308,7 @@ public:
         g.fillRect(0,58,1000,286);
         g.saveState();
         g.reduceClipRegion(0,58,1000,286);
-        g.drawImage(shown==5 ? stringsArt : artwork,Rectangle<float>(430,65,552,368));
+        g.drawImage(!patches[shown].parts.piano ? stringsArt : artwork,Rectangle<float>(430,65,552,368));
         g.restoreState();
         g.setGradientFill(ColourGradient(Colour(0xff151414),0,0,Colours::transparentBlack,590,0,false));
         g.fillRect(0,58,600,286);
@@ -279,14 +316,15 @@ public:
         g.fillRect(0,344,1000,154);
         g.setColour(Colour(0xff524637));
         g.drawHorizontalLine(344,0,1000);
-        text("P R E S E T",48,103,370,15,gold);
-        g.setFont(FontOptions(Font::getDefaultSerifFontName(),58.f,Font::plain));
+        text(shown>=11 ? "W O R S H I P" : shown>=5 ? "O R C H E S T R A L" : "P I A N O",48,103,370,15,gold);
+        g.setFont(FontOptions(Font::getDefaultSerifFontName(),shown>=13 ? 35.f : shown>=5 ? 46.f : 58.f,Font::plain));
         g.setColour(Colour(0xfffff5e6));
         g.drawText(patches[shown].name,46,133,420,73,Justification::centredLeft);
-        text(shown==5 ? "Chamber orchestra  /  Arco vibrato" : piano.synthetic ? "Synthetic Test  /  Generated tones" :
+        text(shown>=5 ? String(patches[shown].description) : piano.synthetic ? "Synthetic Test  /  Generated tones" :
              String(int(piano.bank->size())) + " samples  /  Local library",49,209,400,18,muted);
-        for (int i=0;i<4;++i) {
-            int x=34+i*186;
+        for (int i=0;i<5;++i) {
+            if (!knobs[i].isVisible()) continue;
+            int x=knobs[i].getBounds().getCentreX()-76;
             g.setFont(FontOptions(15.f));
             g.setColour(muted);
             g.drawText(knobs[i].getName().toUpperCase(),x,351,152,24,Justification::centred);

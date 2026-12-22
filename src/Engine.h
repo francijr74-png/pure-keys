@@ -53,6 +53,14 @@ struct Sample {
     }
 };
 
+// Desks run from contrabass (0) through cello, viola and violin (3).
+struct Arrangement {
+    int first=0, last=3;
+    float gain=0, rise=.002f, release=.15f, overlap=5;
+    bool piano=true;
+    float octave=0;
+};
+
 class Engine {
     struct Voice {
         const Sample* sample{};
@@ -65,11 +73,16 @@ class Engine {
         int velocity{};
         const Sample* neighbour{};
         float mix{}, primary=1, holdGain=1;
+        float bowAttack{}, stringLevel=1;
+        bool adjustable{};
         double loopStart{}, loopEnd{}, overlap{};
     };
     std::array<Voice, 128> voices{};
     float wave[2049]{}, pad{}, padRate{}, swellRate{};
     bool pedals[16]{}, strings{};
+    Arrangement mix;
+    float blendTarget=1;
+    bool worship{};
     int depth[16]{}, pedalVariation[2]{};
     const Sample* noises[2][2]{};
     const Sample* sections[4][2][88]{};
@@ -141,6 +154,37 @@ class Engine {
     double rate = 48000;
     float attack{}, decay{}, smooth{}, volume{}, tailL{}, tailR{};
 
+    void playSections(int key,int pitch,int ch,int velocity,float gain) noexcept {
+        constexpr int edges[]={40,54,68};
+        float dynamic=std::clamp((velocity-32)/80.f,0.f,1.f);
+        for (int desk=mix.first;desk<=mix.last;++desk) {
+            float part=1;
+            if (desk>mix.first)
+                part=std::min(part,.5f+.5f*(pitch-edges[desk-1])/mix.overlap);
+            if (desk<mix.last)
+                part=std::min(part,.5f+.5f*(edges[desk]-pitch)/mix.overlap);
+            if (part<=0) continue;
+            for (int layer=0;layer<2;++layer) {
+                auto* s=sections[desk][layer][pitch-21];
+                float weight=part*(layer ? dynamic : 1-dynamic);
+                if (!s || weight<=0) continue;
+                auto& v=acquire();
+                // Keep the original note for key-up, including octave doublings.
+                v={s,key,ch,true,false,++time};
+                v.step=s->rate/rate*std::exp2((pitch-s->root)/12.);
+                v.increment=float(2048*440*std::exp2((pitch-69)/12.)/rate);
+                v.gain=.52f*gain*std::sqrt(weight*velocity/127.f);
+                v.adjustable=worship;
+                v.stringLevel=worship ? blendTarget : 1;
+                v.bowAttack=float(1/(rate*mix.rise));
+                v.damping=float(std::exp(-1/(rate*mix.release)));
+                v.loopStart=.24*s->size();
+                v.loopEnd=.74*s->size();
+                v.overlap=.09*s->size();
+            }
+        }
+    }
+
     Voice& acquire() noexcept {
         auto* best = &voices.front();
         for (auto& v : voices) {
@@ -155,9 +199,17 @@ class Engine {
         return *best;
     }
 public:
+    void setBlend(bool enabled,float level) noexcept {
+        worship=enabled;
+        blendTarget=std::clamp(level,0.f,2.f);
+    }
+    void arrange(Arrangement next) noexcept {
+        if (mix.piano!=next.piano) for (auto& m:modes) m.real=m.imag=0;
+        strings=!next.piano;
+        mix=next;
+    }
     void useStrings(bool enabled) noexcept {
-        if (enabled!=strings) for (auto& m:modes) m.real=m.imag=0;
-        strings=enabled;
+        arrange(enabled ? Arrangement{0,3,1,.002f,.15f,5,false} : Arrangement{});
     }
     void mapStrings(const std::vector<Sample>& samples) noexcept {
         for (auto& section:sections)
@@ -277,31 +329,13 @@ public:
                     if (!pedals[ch]) damp(v);
                 }
         } else if (type == 144) {
-            if (strings) {
-                // Equal-power blends between adjacent desks and bow dynamics.
-                constexpr int edges[]={40,54,68};
-                float dynamic=std::clamp((value-32)/80.f,0.f,1.f);
-                for (int desk=0;desk<4;++desk) {
-                    float part=1;
-                    if (desk>0) part=std::min(part,(key-edges[desk-1]+5)/10.f);
-                    if (desk<3) part=std::min(part,(edges[desk]+5-key)/10.f);
-                    if (part<=0) continue;
-                    for (int layer=0;layer<2;++layer) {
-                        auto* s=sections[desk][layer][key-21];
-                        float weight=part*(layer ? dynamic : 1-dynamic);
-                        if (!s || weight<=0) continue;
-                        auto& v=acquire();
-                        v={s,key,ch,true,false,++time};
-                        v.step=s->rate/rate*std::exp2((key-s->root)/12.);
-                        v.increment=float(2048*440*std::exp2((key-69)/12.)/rate);
-                        v.gain=.52f*std::sqrt(weight*value/127.f);
-                        v.damping=float(std::exp(-1/(rate*.15)));
-                        v.loopStart=.24*s->size();
-                        v.loopEnd=.74*s->size();
-                        v.overlap=.09*s->size();
-                    }
+            if (mix.gain>0) {
+                playSections(key,key,ch,value,mix.gain);
+                if (mix.octave>0 && key>=36 && key<=84) {
+                    int doubled=key<60 ? key+12 : key-12;
+                    playSections(key,doubled,ch,value,mix.gain*mix.octave);
                 }
-                return;
+                if (!mix.piano) return;
             }
             int index=acoustic ? salamanderLayer(value) : value/8;
             auto* s = zones[key-21][index];
@@ -331,7 +365,7 @@ public:
                 int layer=2;
                 if (pedals[ch]) extra(harmonics[key-21][layer],key,ch,resonance*v.gain*.85f);
                 else for (const auto& other:voices) {
-                    if (!other.held || other.channel!=ch) continue;
+                    if (!other.held || other.channel!=ch || other.sample->kind!=Sample::Kind::attack) continue;
                     int interval=std::abs(key-other.key);
                     if (interval==12 || interval==19 || interval==24) {
                         extra(harmonics[other.key-21][layer],other.key,ch,resonance*v.gain*.4f);
@@ -369,8 +403,9 @@ public:
             for (int i = 0; i < frames; ++i) {
                 if (v.pos >= s.size()-1) { v = {}; break; }
                 if (v.loopEnd && v.pos>=v.loopEnd) v.pos-=v.loopEnd-v.loopStart-v.overlap;
-                v.envelope = v.releasing ? v.envelope * v.damping : std::min(v.holdGain, v.envelope+attack);
+                v.envelope = v.releasing ? v.envelope * v.damping : std::min(v.holdGain, v.envelope+(v.bowAttack>0 ? v.bowAttack : attack));
                 if (v.releasing && v.envelope < .00001f) { v = {}; break; }
+                if (v.adjustable) v.stringLevel+=padRate*(blendTarget-v.stringLevel);
                 auto read = [&](int channel) {
                     float x=s.interpolate(v.pos,channel);
                     if (v.neighbour)
@@ -380,7 +415,7 @@ public:
                         float t=float(offset/v.overlap);
                         x=std::sqrt(1-t)*x+std::sqrt(t)*s.interpolate(v.loopStart+offset,channel);
                     }
-                    return x*v.gain*v.envelope;
+                    return x*v.gain*v.envelope*v.stringLevel;
                 };
                 blend+=padRate*(padTarget-blend);
                 v.swell+=swellRate*(1-v.swell);
