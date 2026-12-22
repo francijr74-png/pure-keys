@@ -115,7 +115,7 @@ int main(int argc, char** argv) {
             }
         }
         CHECK(preview && stop && presets && favorite);
-        CHECK(presets->getNumItems()==17);
+        CHECK(presets->getNumItems()==34);
         if (argc>=3) {
             auto stream=File(argv[2]).createOutputStream();
             CHECK(stream && stream->setPosition(0));
