@@ -2,9 +2,10 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Bank.h"
 #include "Effects.h"
+#include "PadEngine.h"
 #include "KnobLook.h"
 
-struct Patch { const char* name; float values[3]; float curve, resonance; pure::Arrangement parts{}; int eq=5; const char* description=""; };
+struct Patch { const char* name; float values[3]; float curve, resonance; pure::Arrangement parts{}; int eq=5; const char* description=""; int padStyle=0; };
 constexpr Patch patches[]{
     {"Pure Grand",{.5f,.12f,0},1.f,1.f},
     {"Glory Grand",{.31f,.44f,.19f},1.13f,1.3f},
@@ -22,10 +23,27 @@ constexpr Patch patches[]{
     {"Pure Grand + Strings",{.5f,.26f,0},1,1,{0,3,.35f,.28f,.2f,6,true},0,"Natural piano  /  Full strings"},
     {"Glory Grand + Strings",{.31f,.48f,.19f},1.13f,1.3f,{0,3,.49f,.34f,.28f,8,true},1,"Warm piano  /  Strings and pad"},
     {"Intimate Piano + Strings",{.21f,.28f,0},1.48f,.72f,{1,2,.27f,.43f,.19f,9,true},2,"Soft piano  /  Cellos and violas"},
-    {"Majesty Piano + Strings",{.74f,.31f,.06f},.79f,.88f,{0,3,.32f,.13f,.18f,6,true,.28f},4,"Bright piano  /  Octave strings"}
+    {"Majesty Piano + Strings",{.74f,.31f,.06f},.79f,.88f,{0,3,.32f,.13f,.18f,6,true,.28f},4,"Bright piano  /  Octave strings"},
+    {"Glory Worship",{0.31f,0.55f,0.65f},1.f,1.f,{0,3,0.48f,.3f,.35f,8,true},5,"Piano / Ambient layers",0},
+    {"Heaven Worship",{0.50f,0.72f,0.70f},1.f,1.f,{2,3,0.35f,.3f,.35f,8,true},5,"Piano / Ambient layers",1},
+    {"Intimate Worship",{0.18f,0.40f,0.45f},1.f,1.f,{1,2,0.28f,.3f,.35f,8,true},5,"Piano / Ambient layers",2},
+    {"Majesty Worship",{0.76f,0.55f,0.65f},1.f,1.f,{0,3,0.42f,.3f,.35f,8,true},5,"Piano / Ambient layers",3},
+    {"Presence Worship",{0.43f,0.62f,0.60f},1.f,1.f,{1,2,0.35f,.3f,.35f,8,true},5,"Piano / Ambient layers",2},
+    {"Sunday Morning",{0.50f,0.35f,0.40f},1.f,1.f,{1,3,0.30f,.3f,.35f,8,true},5,"Piano / Ambient layers",0},
+    {"Deep Worship",{0.18f,0.70f,0.70f},1.f,1.f,{0,1,0.35f,.3f,.35f,8,true},5,"Piano / Ambient layers",4},
+    {"Revival",{0.31f,0.50f,0.65f},1.f,1.f,{0,3,0.50f,.3f,.35f,8,true},5,"Piano / Ambient layers",3},
+    {"Holy Atmosphere",{0.60f,0.75f,0.80f},1.f,1.f,{2,3,0.45f,.3f,.35f,8,false},5,"Strings / Ambient pad",1},
+    {"Prayer Room",{0.18f,0.65f,0.65f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,true},5,"Piano / Ambient layers",4},
+    {"Altar Call",{0.50f,0.50f,0.50f},1.f,1.f,{1,2,0.35f,.3f,.35f,8,true},5,"Piano / Ambient layers",2},
+    {"Worship Cinematic",{0.76f,0.70f,0.75f},1.f,1.f,{0,3,0.45f,.3f,.35f,8,true},5,"Piano / Ambient layers",4},
+    {"Glory Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",0},
+    {"Heaven Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",1},
+    {"Presence Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",2},
+    {"Majesty Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",3},
+    {"Eternal Pad",{0.50f,0.55f,0.85f},1.f,1.f,{0,3,0.00f,.3f,.35f,8,false},5,"Independent stereo pad",4}
 };
 constexpr int patchCount=int(std::size(patches));
-constexpr int favoriteMask=(1<<patchCount)-1;
+constexpr uint64_t favoriteMask=(uint64_t(1)<<patchCount)-1;
 
 using namespace juce;
 static_assert(std::atomic<int>::is_always_lock_free && std::atomic<float>::is_always_lock_free);
@@ -33,12 +51,14 @@ static_assert(std::atomic<int>::is_always_lock_free && std::atomic<float>::is_al
 class Piano final : public AudioProcessor, private MidiKeyboardStateListener {
 public:
     pure::Engine engine;
+    pure::PadEngine pads;
     std::shared_ptr<const pure::Bank> bank;
     bool synthetic{};
     std::shared_ptr<const pure::Bank> orchestra=pure::library(true);
     AudioParameterFloat *level, *tone, *reverb, *pad, *balance;
     Effects effects;
-    std::atomic<int> selected{}, favorites{};
+    std::atomic<int> selected{};
+    std::atomic<uint64_t> favorites{};
     bool available(int index) const {
         if (index<0 || index>=patchCount) return false;
         const auto& mix=patches[index].parts;
@@ -80,6 +100,7 @@ public:
     }
     void prepareToPlay(double hz,int) override {
         engine.prepare(*bank,hz,1);
+        pads.prepare(hz);
         engine.mapStrings(*orchestra);
         effects.prepare(hz,tone->get(),reverb->get(),level->get());
         std::fill_n(previous,88,0);
@@ -88,6 +109,7 @@ public:
         ScopedNoDenormals guard;
         if (silence.exchange(0)) {
             engine.panic();
+            pads.panic();
             effects.reset();
         }
         if (audio.getNumChannels()<2) { audio.clear(); events.clear(); return; }
@@ -100,7 +122,9 @@ public:
         auto send=[&](int status,int key,int value) {
             if ((status&240)==144 && value>0)
                 value=jlimit(1,127,roundToInt(127.f*std::pow(value/127.f,patch.curve)));
-            engine.midi(status,key,value);
+            if (patch.parts.piano || patch.parts.gain>0 || (status&240)!=144 || value==0)
+                engine.midi(status,key,value);
+            pads.midi(status,key,value,static_cast<pure::PadEngine::Style>(patch.padStyle));
         };
         for (int i=0;i<88;++i) {
             int v = keys[i].load();
@@ -111,7 +135,8 @@ public:
         float blend = pad->get();
         auto until = [&](int end) {
             if (end > cursor) {
-                engine.render(audio.getWritePointer(0,cursor),audio.getWritePointer(1,cursor),end-cursor,1,blend);
+                engine.render(audio.getWritePointer(0,cursor),audio.getWritePointer(1,cursor),end-cursor,1,0);
+                pads.render(audio.getWritePointer(0,cursor),audio.getWritePointer(1,cursor),end-cursor,blend);
                 cursor = end;
             }
         };
@@ -133,11 +158,11 @@ public:
         MemoryOutputStream out(b,false);
         for (auto* p : {level,tone,reverb,pad}) out.writeFloat(p->get());
         out.writeInt(selected.load());
-        out.writeInt(favorites.load());
+        out.writeInt64(static_cast<int64>(favorites.load()));
         out.writeFloat(balance->get());
     }
     void setStateInformation(const void* data,int bytes) override {
-        if (bytes!=4 && bytes!=24 && bytes!=28) return;
+        if (bytes!=4 && bytes!=24 && bytes!=28 && bytes!=32) return;
         MemoryInputStream in(data,static_cast<size_t>(bytes),false);
         for (auto* p : {level,tone,reverb,pad}) {
             float x=in.readFloat();
@@ -146,8 +171,8 @@ public:
         }
         int index=in.readInt();
         selected.store(available(index) ? index : 0);
-        favorites.store(in.readInt()&favoriteMask);
-        float blend=bytes==28 ? in.readFloat() : .5f;
+        favorites.store((bytes==32 ? uint64_t(in.readInt64()) : uint64_t(uint32_t(in.readInt())))&favoriteMask);
+        float blend=bytes>=28 ? in.readFloat() : .5f;
         balance->setValueNotifyingHost(std::isfinite(blend) ? jlimit(0.f,1.f,blend) : .5f);
     }
     const String getName() const override { return "Pure Keys"; }
@@ -173,7 +198,8 @@ class Panel final : public AudioProcessorEditor, private Timer {
     std::unique_ptr<SliderParameterAttachment> attachments[5];
     ComboBox browser;
     TextButton favorite;
-    int shown=-1, marked=-1;
+    int shown=-1;
+    uint64_t marked=~uint64_t(0);
     void syncBrowser() {
         shown=piano.selected.load();
         marked=piano.favorites.load();
@@ -195,7 +221,7 @@ class Panel final : public AudioProcessorEditor, private Timer {
         auto group=[&](const char* title,int first,int end,bool pinned=false) {
             bool started=false;
             for (int i=first;i<end;++i) {
-                if (bool(marked&(1<<i))!=pinned) continue;
+                if (bool(marked&(uint64_t(1)<<i))!=pinned) continue;
                 if (!started) browser.addSectionHeading(title);
                 started=true;
                 String name=patches[i].name;
@@ -208,10 +234,11 @@ class Panel final : public AudioProcessorEditor, private Timer {
         group("Favorites",0,patchCount,true);
         group("Piano",0,5);
         group("Orchestral",5,11);
-        group("Worship",11,patchCount);
+        group("Worship",11,29);
+        group("Ambient Pads",29,patchCount);
         browser.setSelectedId(shown+1,dontSendNotification);
-        favorite.setButtonText(marked&(1<<shown) ? "Favorited" : "Favorite");
-        favorite.setColour(TextButton::textColourOffId,marked&(1<<shown) ? gold : Colours::white);
+        favorite.setButtonText(marked&(uint64_t(1)<<shown) ? "Favorited" : "Favorite");
+        favorite.setColour(TextButton::textColourOffId,marked&(uint64_t(1)<<shown) ? gold : Colours::white);
         repaint();
     }
     TextButton preview{"Play chord"}, stop{"All notes off"};
@@ -288,7 +315,7 @@ public:
             if (index>=0) { piano.choose(index); syncBrowser(); }
         };
         favorite.setColour(TextButton::buttonColourId,Colour(0xff29292b));
-        favorite.onClick=[this]{ piano.favorites.fetch_xor(1<<shown); syncBrowser(); };
+        favorite.onClick=[this]{ piano.favorites.fetch_xor(uint64_t(1)<<shown); syncBrowser(); };
         addAndMakeVisible(browser);
         addAndMakeVisible(favorite);
         syncBrowser();
