@@ -39,3 +39,9 @@ ctest --test-dir build-core --output-on-failure
 ```
 
 Other platforms omit AU. Linux builds require JUCE's ALSA, X11, FreeType and Fontconfig development packages. See [the roadmap](ROADMAP.md) for planned features and hardware validation.
+
+## Live controls
+
+Use **Play chord** to audition the current sound for 1.2 seconds. Click again to release it early. **All notes off** clears held notes and sustain on every channel. Double-click Volume to return to 70%. The voice count includes sustained and releasing notes. The original AI-generated grand piano illustration is decorative. Check Current Sound to see which audio bank is loaded.
+
+Run the instrument_tests executable with an absolute PNG destination to capture the editor.

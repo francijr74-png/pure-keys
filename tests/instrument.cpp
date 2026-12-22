@@ -5,7 +5,7 @@
 using namespace juce;
 #define CHECK(x) do { if (!(x)) { std::cerr << "Failed line " << __LINE__ << " " #x << '\n'; return 1; } } while(false)
 
-int main() {
+int main(int argc, char** argv) {
     ScopedJuceInitialiser_GUI init;
     TemporaryFile temp;
     auto dir = temp.getFile();
@@ -51,6 +51,14 @@ int main() {
     p->getParameters()[0]->setValueNotifyingHost(0);
     p->setStateInformation(state.getData(),int(state.getSize()));
     CHECK(std::abs(p->getParameters()[0]->getValue()-.7f)<.0001f);
+    if (argc==2) {
+        std::unique_ptr<AudioProcessorEditor> editor(p->createEditor());
+        auto image=editor->createComponentSnapshot(editor->getLocalBounds());
+        FileOutputStream output{File(argv[1])};
+        CHECK(output.openedOk() && output.setPosition(0));
+        output.truncate();
+        CHECK(PNGImageFormat().writeImageToStream(image,output));
+    }
     p->releaseResources();
     std::cout<<"Stereo WAV and processor checks passed\n";
 }
