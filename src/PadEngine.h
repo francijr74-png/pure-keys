@@ -18,11 +18,11 @@ private:
         float attack, release, detune, motionHz, motion, layer, ratio, loudness, space;
     };
     static constexpr Timbre timbres[styles]={
-        {.48f,2.05f,.0036f,.13f,.12f,.52f,1.f,.105f,.55f}, // warm analog
-        {1.10f,3.30f,.0026f,.18f,.28f,.80f,2.f,.095f,.88f}, // luminous octave
-        {.85f,2.80f,.0019f,.47f,.16f,.58f,1.f,.104f,.70f}, // breathy vowel
-        {.60f,2.75f,.0055f,.11f,.17f,.76f,1.f,.105f,.61f}, // wide strings/saw
-        {1.50f,3.80f,.0024f,.075f,.25f,.53f,.5f,.101f,.92f} // deep atmospheric
+        {.48f,1.10f,.0036f,.13f,.12f,.52f,1.f,.105f,.55f}, // warm analog
+        {1.10f,1.65f,.0026f,.18f,.28f,.80f,2.f,.095f,.88f}, // luminous octave
+        {.85f,1.35f,.0019f,.47f,.16f,.58f,1.f,.104f,.70f}, // breathy vowel
+        {.60f,1.30f,.0055f,.11f,.17f,.76f,1.f,.105f,.61f}, // wide strings/saw
+        {1.50f,1.95f,.0024f,.075f,.25f,.53f,.5f,.101f,.92f} // deep atmospheric
     };
     struct Voice {
         bool active{}, held{};
@@ -34,7 +34,6 @@ private:
     std::array<Voice,64> voices{};
     std::array<std::array<std::array<Table,2>,keys>,styles> waves{};
     Table sine{};
-    std::array<bool,16> pedal{};
     double rate=48000;
     uint64_t clock{};
     float gain{}, gainSmooth{};
@@ -103,7 +102,7 @@ public:
         room.prepare(rate);
         panic();
     }
-    void panic() noexcept {voices={};pedal={};gain=0;clock=0;room.reset();}
+    void panic() noexcept {voices={};gain=0;clock=0;room.reset();}
     int active() const noexcept {
         int n=0;for(const auto& v:voices)n+=v.active;return n;
     }
@@ -111,9 +110,8 @@ public:
         int ch=status&15,type=status&240;
         if(value<0||value>127) return;
         if(type==176) {
-            if(key==64||key==121) pedal[ch]=key==64 && value>=64;
+            // Pads follow physical key releases, not piano sustain pedal.
             if(key==120||key==123) {
-                pedal[ch]=false;
                 for(auto& v:voices) if(v.channel==ch) {
                     v.held=false;if(key==120)v={};
                 }
@@ -125,13 +123,19 @@ public:
         if(type==128||(type==144&&!value)) {
             for(auto& v:voices) if(v.active&&v.key==key&&v.channel==ch)v.held=false;
         } else if(type==144) {
+            // Retrigger the existing pitch instead of accumulating overlapping pad voices.
+            const int s=std::clamp(int(style),0,styles-1);
+            for(auto& v:voices) if(v.active && v.key==key && v.channel==ch && v.style==s) {
+                v.held=true; v.age=++clock;
+                v.velocity=std::sqrt(value/127.f)*((s==4 && key<36)? .5f:1.f);
+                return;
+            }
             Voice* slot=&voices[0];
             for(auto& v:voices) {
                 if(!v.active){slot=&v;break;}
                 if((!v.held&&slot->held)||(v.held==slot->held&&
                     (v.env<slot->env||(v.env==slot->env&&v.age<slot->age))))slot=&v;
             }
-            const int s=std::clamp(int(style),0,styles-1);
             const auto& t=timbres[s];
             const float step=float(440*std::exp2((key-69)/12.)/rate);
             // Reduce octave reinforcement on the very bottom notes.
@@ -153,7 +157,7 @@ public:
             for(auto& v:voices) {
                 if(!v.active) continue;
                 const auto& t=timbres[v.style];
-                const bool held=v.held||pedal[v.channel];
+                const bool held=v.held;
                 v.env=std::clamp(v.env+(held?v.attackStep:-v.releaseStep),0.f,1.f);
                 if(!held&&v.env<=0){v={};continue;}
                 if(gain<.00001f) continue; // no oscillator or new room input when pad is muted

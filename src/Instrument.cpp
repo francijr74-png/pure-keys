@@ -5,6 +5,7 @@
 #include "PadEngine.h"
 #include "TineEngine.h"
 #include "KnobLook.h"
+#include <functional>
 
 struct Patch { const char* name; float values[3]; float curve, resonance; pure::Arrangement parts{}; int eq=5; const char* description=""; int padStyle=0; int tineStyle=-1; bool upright=false; };
 constexpr Patch patches[]{
@@ -75,7 +76,9 @@ public:
     bool synthetic{};
     std::shared_ptr<const pure::Bank> orchestra=pure::library(true);
     std::shared_ptr<const pure::Bank> uprightBank=pure::library(false,true);
-    AudioParameterFloat *level, *tone, *reverb, *pad, *balance;
+    AudioParameterFloat *level, *tone, *reverb, *pad, *balance, *pianoLevel;
+    std::function<void()> showAudioSettings;
+    int lastProgram=-1;
     Effects effects;
     std::atomic<int> selected{};
     std::atomic<uint64_t> favorites{};
@@ -94,6 +97,11 @@ public:
             parameter->setValueNotifyingHost(patches[index].values[i++]);
             parameter->endChangeGesture();
         }
+        for (auto* parameter : {balance,pianoLevel}) {
+            parameter->beginChangeGesture();
+            parameter->setValueNotifyingHost(parameter->getDefaultValue());
+            parameter->endChangeGesture();
+        }
     }
     MidiKeyboardState keyboard;
     std::array<std::atomic<int>,88> keys{};
@@ -105,7 +113,8 @@ public:
         addParameter(tone = new AudioParameterFloat(ParameterID{"tone",2},"Tone",0.f,1.f,.5f));
         addParameter(reverb = new AudioParameterFloat(ParameterID{"reverb",2},"Reverb",0.f,1.f,.12f));
         addParameter(pad = new AudioParameterFloat(ParameterID{"pad",2},"Pad",0.f,1.f,0.f));
-        addParameter(balance = new AudioParameterFloat(ParameterID{"stringsBlend",3},"Blend",0.f,1.f,.5f));
+        addParameter(balance = new AudioParameterFloat(ParameterID{"stringsBlend",3},"Strings",0.f,1.f,.5f));
+        addParameter(pianoLevel = new AudioParameterFloat(ParameterID{"pianoLevel",4},"Piano",0.f,1.f,1.f));
         bank = pure::library();
         synthetic = bank->empty();
         if (synthetic) bank = std::make_shared<const pure::Bank>(pure::fixture());
@@ -127,6 +136,7 @@ public:
         engine.mapUpright(*uprightBank);
         effects.prepare(hz,tone->get(),reverb->get(),level->get());
         std::fill_n(previous,88,0);
+        lastProgram=selected.load();
     }
     void processBlock(AudioBuffer<float>& audio,MidiBuffer& events) override {
         ScopedNoDenormals guard;
@@ -138,10 +148,17 @@ public:
         }
         if (audio.getNumChannels()<2) { audio.clear(); events.clear(); return; }
         int program=selected.load();
+        if(program!=lastProgram) {
+            // Do not carry old sustained voices or convolution tails across patches.
+            engine.panic(); pads.panic(); tines.panic(); effects.reset();
+            lastProgram=program;
+        }
         const auto& patch=patches[program];
         engine.arrange(patch.parts);
         engine.selectUpright(patch.upright);
-        engine.setBlend(program>=11,2*balance->get());
+        engine.setBlend(true,2*balance->get());
+        engine.setPianoLevel(pianoLevel->get());
+        tines.setLevel(pianoLevel->get());
         effects.voice(program<5 ? program : patch.eq);
         engine.setResonance(patch.resonance);
         auto send=[&](int status,int key,int value) {
@@ -163,7 +180,7 @@ public:
         auto until = [&](int end) {
             if (end > cursor) {
                 engine.render(audio.getWritePointer(0,cursor),audio.getWritePointer(1,cursor),end-cursor,1,0);
-                tines.render(audio.getWritePointer(0,cursor),audio.getWritePointer(1,cursor),end-cursor);
+                tines.render(audio.getWritePointer(0,cursor),audio.getWritePointer(1,cursor),end-cursor,pianoLevel->get());
                 pads.render(audio.getWritePointer(0,cursor),audio.getWritePointer(1,cursor),end-cursor,blend);
                 cursor = end;
             }
@@ -176,7 +193,7 @@ public:
         until(audio.getNumSamples());
         effects.process(audio.getWritePointer(0),audio.getWritePointer(1),audio.getNumSamples(),
                         tone->get(),reverb->get(),level->get());
-        voices.store(engine.active()+tines.active());
+        voices.store(engine.active()+tines.active()+pads.active());
         events.clear();
     }
     bool isBusesLayoutSupported(const BusesLayout& layout) const override {
@@ -188,9 +205,10 @@ public:
         out.writeInt(selected.load());
         out.writeInt64(static_cast<int64>(favorites.load()));
         out.writeFloat(balance->get());
+        out.writeFloat(pianoLevel->get());
     }
     void setStateInformation(const void* data,int bytes) override {
-        if (bytes!=4 && bytes!=24 && bytes!=28 && bytes!=32) return;
+        if (bytes!=4 && bytes!=24 && bytes!=28 && bytes!=32 && bytes!=36) return;
         MemoryInputStream in(data,static_cast<size_t>(bytes),false);
         for (auto* p : {level,tone,reverb,pad}) {
             float x=in.readFloat();
@@ -199,9 +217,11 @@ public:
         }
         int index=in.readInt();
         selected.store(available(index) ? index : 0);
-        favorites.store((bytes==32 ? uint64_t(in.readInt64()) : uint64_t(uint32_t(in.readInt())))&favoriteMask);
+        favorites.store((bytes>=32 ? uint64_t(in.readInt64()) : uint64_t(uint32_t(in.readInt())))&favoriteMask);
         float blend=bytes>=28 ? in.readFloat() : .5f;
         balance->setValueNotifyingHost(std::isfinite(blend) ? jlimit(0.f,1.f,blend) : .5f);
+        float pianoMix=bytes>=36 ? in.readFloat() : 1.f;
+        pianoLevel->setValueNotifyingHost(std::isfinite(pianoMix) ? jlimit(0.f,1.f,pianoMix) : 1.f);
     }
     const String getName() const override { return "Pure Keys"; }
     bool acceptsMidi() const override { return true; }
@@ -222,8 +242,8 @@ class Panel final : public AudioProcessorEditor, private Timer {
     Piano& piano;
     MidiKeyboardComponent keyboard;
     KnobLook knobLook;
-    Slider knobs[5];
-    std::unique_ptr<SliderParameterAttachment> attachments[5];
+    Slider knobs[6];
+    std::unique_ptr<SliderParameterAttachment> attachments[6];
     ComboBox browser;
     TextButton favorite;
     int shown=-1;
@@ -244,7 +264,8 @@ class Panel final : public AudioProcessorEditor, private Timer {
         preview.setColour(TextButton::textColourOffId,ink);
         stop.setColour(TextButton::buttonColourId,Colour(red ? 0xffad2333 : worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff29292b));
         keyboard.setColour(MidiKeyboardComponent::keyDownOverlayColourId,gold.withAlpha(.90f));
-        knobs[3].setVisible(shown>=11 && patches[shown].parts.gain>0);
+        knobs[3].setEnabled(patches[shown].parts.gain>0);
+        knobs[5].setEnabled(patches[shown].parts.piano || patches[shown].tineStyle>=0);
         resized();
         browser.clear(dontSendNotification);
         auto group=[&](const char* title,int first,int end,bool pinned=false) {
@@ -271,7 +292,7 @@ class Panel final : public AudioProcessorEditor, private Timer {
         favorite.setColour(TextButton::textColourOffId,marked&(uint64_t(1)<<shown) ? gold : Colours::white);
         repaint();
     }
-    TextButton preview{"Play chord"}, stop{"All notes off"};
+    TextButton preview{"Play chord"}, stop{"All notes off"}, audioSettings{"Audio settings"};
     Colour gold{0xffedca91}, muted{0xffb8b6b2}, ink{0xff171719};
     // Cache an original procedural walnut veneer; no work on the audio thread.
     static Image makeWood() {
@@ -298,6 +319,7 @@ class Panel final : public AudioProcessorEditor, private Timer {
     Image stringsArt=ImageCache::getFromMemory(BinaryData::strings_png,BinaryData::strings_pngSize);
     Image artwork = ImageCache::getFromMemory(BinaryData::grand_png,BinaryData::grand_pngSize);
     Image midnightArt = ImageCache::getFromMemory(BinaryData::midnight_png,BinaryData::midnight_pngSize);
+    Image redArt=ImageCache::getFromMemory(BinaryData::redstage_jpg,BinaryData::redstage_jpgSize);
     int countdown{}, active{};
     void audition(bool play) {
         for (int key : {48,55,64,71,74}) {
@@ -308,6 +330,7 @@ class Panel final : public AudioProcessorEditor, private Timer {
         preview.setButtonText(play ? "Stop chord" : "Play chord");
     }
     void timerCallback() override {
+        audioSettings.setVisible(bool(piano.showAudioSettings));
         if (shown!=piano.selected.load() || marked!=piano.favorites.load()) syncBrowser();
         if (countdown && --countdown==0) audition(false);
         if (active != piano.voices.load()) {
@@ -325,8 +348,8 @@ public:
         keyboard.setColour(MidiKeyboardComponent::whiteNoteColourId,Colour(0xfff3eee4));
         keyboard.setColour(MidiKeyboardComponent::blackNoteColourId,Colour(0xff141416));
         keyboard.setColour(MidiKeyboardComponent::keyDownOverlayColourId,gold.withAlpha(.90f));
-        RangedAudioParameter* params[]={p.tone,p.reverb,p.pad,p.balance,p.level};
-        for (int i=0;i<5;++i) {
+        RangedAudioParameter* params[]={p.tone,p.reverb,p.pad,p.balance,p.level,p.pianoLevel};
+        for (int i=0;i<6;++i) {
             auto& k=knobs[i];
             k.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
             k.setTextBoxStyle(Slider::NoTextBox,false,0,0);
@@ -363,6 +386,8 @@ public:
             piano.silence.store(1);
         };
 
+        audioSettings.onClick=[this]{ if(piano.showAudioSettings) piano.showAudioSettings(); };
+        addChildComponent(audioSettings);
         addAndMakeVisible(keyboard);
         setSize(1000,632);
         startTimerHz(20);
@@ -378,17 +403,18 @@ public:
         stop.setBounds(815,422,145,36);
         browser.setBounds(372,12,256,34);
         favorite.setBounds(190,265,122,38);
-        for (int i=0;i<5;++i) {
-            bool five=shown>=11 && patches[shown].parts.gain>0;
-            int centre=five ? 90+i*148 : 110+(i==4?3:i)*186;
-            knobs[i].setBounds(centre-50,370,100,90);
+        audioSettings.setBounds(815,265,145,38);
+        // Dedicated mixer: piano, strings, pad followed by tone, reverb and master.
+        constexpr int order[]={3,4,2,1,5,0};
+        for (int i=0;i<6;++i) {
+            int centre=77+order[i]*125;
+            knobs[i].setBounds(centre-43,374,86,80);
         }
     }
     void paint(Graphics& g) override {
         g.fillAll(ink);
         const bool wooden=shown>=5 && shown<11;
         const bool red=shown>=redStart;
-        const bool electric=patches[shown].tineStyle>=0;
         const bool ambient=shown>=29 && shown<redStart;
         auto redPanel=[&](int y,int height) {
             ColourGradient finish(Colour(0xffca2639),0.f,float(y),Colour(0xff8c1422),0.f,float(y+height),false);
@@ -420,19 +446,11 @@ public:
         g.fillRect(0,58,1000,286);
         g.saveState();
         g.reduceClipRegion(0,58,1000,286);
-        if (!electric) g.drawImage(shown>=11 && shown<redStart && patches[shown].parts.piano ? midnightArt : !patches[shown].parts.piano ? stringsArt : artwork,Rectangle<float>(430,65,552,368));
+        if (red) g.drawImage(redArt,Rectangle<float>(430,58,570,286),RectanglePlacement(RectanglePlacement::centred));
+        else g.drawImage(shown>=11 && shown<redStart && patches[shown].parts.piano ? midnightArt : !patches[shown].parts.piano ? stringsArt : artwork,Rectangle<float>(430,65,552,368));
         g.restoreState();
         g.setGradientFill(ColourGradient(Colour(red ? 0xff210b10 : shown>=11 ? 0xff10243d : shown>=5 ? 0xff482b1c : 0xff151414),0,0,Colours::transparentBlack,590,0,false));
         g.fillRect(0,58,600,286);
-        if (electric) {
-            g.setGradientFill(ColourGradient(Colour(0xffc31c30),430,58,Colour(0xff1a0b10),990,344,false));
-            g.fillRect(430,58,570,286);
-            g.setColour(gold.withAlpha(.7f));
-            for(int i=0;i<15;++i) {
-                float h=18.f+58.f*std::exp(-.11f*i);
-                g.fillRoundedRectangle(500.f+i*29.f,200.f-h/2,3.f,h,1.5f);
-            }
-        }
         if (wooden) {
             g.saveState();
             g.reduceClipRegion(0,58,430,286);
@@ -460,19 +478,19 @@ public:
         g.drawText(patches[shown].name,46,133,420,73,Justification::centredLeft);
         text(shown>=5 ? String(patches[shown].description) : piano.synthetic ? "Synthetic Test  /  Generated tones" : shown>0 ? String(patches[shown].description) :
              String(int(piano.bank->size())) + " samples  /  Local library",49,209,400,18,muted);
-        for (int i=0;i<5;++i) {
+        for (int i=0;i<6;++i) {
             if (!knobs[i].isVisible()) continue;
-            int x=knobs[i].getBounds().getCentreX()-76;
+            int x=knobs[i].getBounds().getCentreX()-57;
             g.setFont(FontOptions(15.f));
-            g.setColour(muted);
-            g.drawText(knobs[i].getName().toUpperCase(),x,351,152,24,Justification::centred);
-            g.setColour(gold);
-            g.drawText(String(roundToInt(knobs[i].getValue()*100))+"%",x,452,152,24,Justification::centred);
+            g.setColour(muted.withAlpha(knobs[i].isEnabled()?1.f:.45f));
+            g.drawText(knobs[i].getName().toUpperCase(),x,351,114,24,Justification::centred);
+            g.setColour(gold.withAlpha(knobs[i].isEnabled()?1.f:.45f));
+            g.drawText(String(roundToInt(knobs[i].getValue()*100))+"%",x,452,114,24,Justification::centred);
         }
         g.setColour(Colour(red ? 0xffd85c67 : shown>=11 ? 0xff57718d : shown>=5 ? 0xff89532f : 0xff454346));
         g.drawVerticalLine(773,369,463);
         text("VOICES",815,375,80,16,muted);
-        text(String(active)+" / 128",890,375,92,17,gold);
+        text(String(active),890,375,92,17,gold);
     }
 };
 AudioProcessorEditor* Piano::createEditor() { return new Panel(*this); }
@@ -481,4 +499,8 @@ AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new Piano; }
 // Called only by the standalone message thread on controller removal.
 void pureKeysMidiDisconnected(juce::AudioProcessor* processor) noexcept {
     if(auto* piano=dynamic_cast<Piano*>(processor)) piano->silence.store(1);
+}
+
+void pureKeysConfigureAudioSettings(juce::AudioProcessor* processor,std::function<void()> callback) {
+    if(auto* piano=dynamic_cast<Piano*>(processor)) piano->showAudioSettings=std::move(callback);
 }

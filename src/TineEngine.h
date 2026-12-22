@@ -22,7 +22,7 @@ private:
     std::array<float,2049> wave{};
     double rate=48000;
     uint64_t clock{};
-    float lfo{};
+    float lfo{}, gain=1, gainStep{};
     static float wrap(float x) noexcept {return x-std::floor(x);}
     float osc(float phase) const noexcept {
         float p=wrap(phase)*2048.f;
@@ -33,9 +33,11 @@ public:
     void prepare(double hz) noexcept {
         rate=std::max(1.,hz);
         for(int i=0;i<=2048;++i) wave[i]=float(std::sin(i*6.283185307179586/2048));
+        gainStep=float(1-std::exp(-1/(rate*.04)));
         panic();
     }
-    void panic() noexcept { voices={}; pedal={}; clock=0; lfo=0; }
+    void panic() noexcept { voices={}; pedal={}; clock=0; lfo=0; gain=1; }
+    void setLevel(float level) noexcept { if(active()==0) gain=std::clamp(level,0.f,1.f); }
     int active() const noexcept {
         int n=0; for(auto& v:voices) n+=v.active; return n;
     }
@@ -71,13 +73,15 @@ public:
                 float(std::exp(-1/(rate*.065))),1,0};
         }
     }
-    void render(float* l,float* r,int frames) noexcept {
-        if(active()==0) return;
+    void render(float* l,float* r,int frames,float level=1.f) noexcept {
+        level=std::clamp(level,0.f,1.f);
+        if(active()==0) { gain=level; return; }
         constexpr float depths[]={.06f,.12f,.02f,.55f,.16f,.24f};
         constexpr float overtones[]={.16f,.08f,.24f,.12f,.22f,.32f};
         const float transientDecay=float(std::exp(-1/(rate*.16)));
         const float attackStep=float(1/(rate*.003));
         for(int i=0;i<frames;++i) {
+            gain+=gainStep*(level-gain);
             lfo=wrap(lfo+float(4.8/rate));
             const float trem=osc(lfo);
             float a=0,b=0;
@@ -100,8 +104,8 @@ public:
                 const float pan=depths[s]*trem;
                 a+=out*(1+pan);b+=out*(1-pan);
             }
-            l[i]+=a/(1+.65f*std::abs(a));
-            r[i]+=b/(1+.65f*std::abs(b));
+            l[i]+=gain*a/(1+.65f*std::abs(a));
+            r[i]+=gain*b/(1+.65f*std::abs(b));
         }
     }
 };

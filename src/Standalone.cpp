@@ -2,10 +2,12 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #include "MidiAutoConnect.h"
+#include <functional>
 
 // Defined in the shared instrument. Only requests an atomic panic; audio
 // engine and effects are reset at the start of the next render block.
 void pureKeysMidiDisconnected(juce::AudioProcessor*) noexcept;
+void pureKeysConfigureAudioSettings(juce::AudioProcessor*,std::function<void()>);
 
 namespace {
 using namespace juce;
@@ -50,7 +52,8 @@ class PureKeysStandalone final : public JUCEApplication, private Timer {
             }
             const String status=enabled==0 ? "No MIDI input" :
                 enabled==1 ? "MIDI: "+name : "MIDI: "+String(enabled)+" inputs";
-            const auto title=getApplicationName()+"  |  "+status;
+            const auto* output=manager.getCurrentAudioDevice();
+            const auto title=getApplicationName()+"  |  "+status+"  |  Output: "+(output?output->getName():String("None"));
             if(window->getName()!=title)window->setName(title);
         }
     }
@@ -78,6 +81,9 @@ public:
                 makeHolder());
             window->setVisible(true);
         }
+        if(auto* h=holder()) pureKeysConfigureAudioSettings(h->processor.get(),[this]{
+            if(auto* current=holder()) current->showAudioSettingsDialog();
+        });
         timerCallback(); // already attached controllers: no polling delay at startup
         startTimer(250);
     }

@@ -116,6 +116,19 @@ int main(int argc, char** argv) {
         }
         CHECK(preview && stop && presets && favorite);
         CHECK(presets->getNumItems()==49);
+        CHECK(p->getParameters().size()==6);
+        CHECK(p->getParameters()[4]->getName(32)=="Strings");
+        CHECK(p->getParameters()[5]->getName(32)=="Piano");
+        presets->setSelectedId(1,sendNotificationSync);
+        stop->onClick(); p->processBlock(audio,midi);
+        p->getParameters()[5]->setValueNotifyingHost(0.f);
+        midi.addEvent(MidiMessage::noteOn(1,60,.75f),0);
+        for(int i=0;i<20;++i) p->processBlock(audio,midi);
+        CHECK(audio.getMagnitude(0,512)<.00001f);
+        p->getParameters()[5]->setValueNotifyingHost(1.f);
+        for(int i=0;i<20;++i) p->processBlock(audio,midi);
+        CHECK(audio.getMagnitude(0,512)>.00001f);
+        stop->onClick(); p->processBlock(audio,midi);
         CHECK(presets->isItemEnabled(49)==!pure::library(false,true)->empty());
         // Standalone ambient presets must be audible without any sample library.
         for(int id=30;id<=34;++id) {
@@ -234,10 +247,10 @@ int main(int argc, char** argv) {
                 presets->setSelectedId(id,sendNotificationSync);
                 auto name=presets->getText();
                 CHECK(name.isNotEmpty());
-                bool blendVisible=false;
+                bool stringsEnabled=false;
                 for (auto* child:editor->getChildren())
-                    if (child->getName()=="Blend") blendVisible=child->isVisible();
-                CHECK(blendVisible==(id>=12));
+                    if (child->getName()=="Strings") stringsEnabled=child->isVisible() && child->isEnabled();
+                CHECK(stringsEnabled);
                 if (id==11 || id==15 || id==16) {
                     FileOutputStream shot(folder.getChildFile(name+".png"));
                     CHECK(shot.openedOk() && shot.setPosition(0));
@@ -288,6 +301,7 @@ int main(int argc, char** argv) {
         CHECK(std::abs(p->getParameters()[0]->getValue()-.7f)<.0001f);
         favorite->onClick();
         CHECK(presets->getItemId(0)==4);
+        p->getParameters()[5]->setValueNotifyingHost(.73f);
         MemoryBlock saved;
         p->getStateInformation(saved);
         favorite->onClick();
@@ -296,6 +310,7 @@ int main(int argc, char** argv) {
         MemoryBlock restored;
         p->getStateInformation(restored);
         CHECK(saved==restored);
+        CHECK(std::abs(p->getParameters()[5]->getValue()-.73f)<.0001f);
         // State restore must produce audio on a fresh MIDI note; preceding preset checks stop all notes.
         midi.addEvent(MidiMessage::noteOn(1,60,.75f),0);
         p->processBlock(audio,midi);

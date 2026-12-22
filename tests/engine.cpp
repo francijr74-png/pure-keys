@@ -126,8 +126,8 @@ int main() {
     CHECK(e.active()==0);
     // A held hybrid note must retain the piano at zero and recover bowed
     // voices without a fresh MIDI attack. Opposite polarities isolate each layer.
-    std::vector<Sample> steady{{60,8,48000,std::vector<float>(96000,1.f),
-                               std::vector<float>(96000,1.f)}};
+    std::vector<Sample> steady{{60,8,48000,std::vector<float>(250000,1.f),
+                               std::vector<float>(250000,1.f)}};
     e.prepare(steady,48000,1);
     e.arrange({1,2,.5f,.01f,.2f,9,true});
     e.setBlend(true,0);
@@ -146,6 +146,18 @@ int main() {
     e.setBlend(true,0);
     for(int i=0;i<100;++i) block();
     CHECK(std::abs(a[255]-piano)<1e-5f);
+    // Independent live layer mixer: mute piano while retaining strings, then
+    // mute strings and recover the held piano without a new note attack.
+    e.setBlend(true,1);
+    e.setPianoLevel(0);
+    for(int i=0;i<100;++i) block();
+    CHECK(a[255]>.01f && b[255]<-.01f);
+    e.setBlend(true,0);
+    for(int i=0;i<100;++i) block();
+    CHECK(std::abs(a[255])<1e-5f && std::abs(b[255])<1e-5f);
+    e.setPianoLevel(1);
+    for(int i=0;i<100;++i) block();
+    CHECK(std::abs(a[255]-piano)<1e-5f && std::abs(b[255]-piano)<1e-5f);
     // Upright uses its own recordings, two dynamics and the same 128-voice pool.
     std::vector<Sample> upright;
     for(int layer:{1,2}){

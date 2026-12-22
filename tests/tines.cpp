@@ -5,8 +5,8 @@
 int main(){
     pure::TineEngine ep;
     std::array<float,480> l{},r{};
-    auto block=[&](){
-        l.fill(0);r.fill(0);ep.render(l.data(),r.data(),int(l.size()));
+    auto block=[&](float gain=1.f){
+        l.fill(0);r.fill(0);ep.render(l.data(),r.data(),int(l.size()),gain);
         double energy=0;for(unsigned i=0;i<l.size();++i){
             if(!std::isfinite(l[i])||!std::isfinite(r[i])) return -1.;
             energy+=l[i]*l[i]+r[i]*r[i];
@@ -31,5 +31,11 @@ int main(){
         ep.midi(0xb0,120,0);
         if(ep.active()!=0 || block()!=0) return 7;
     }
+    ep.prepare(48000);
+    ep.setLevel(0);
+    ep.midi(0x90,60,100);
+    if(block(0)!=0) return 8;
+    for(int i=0;i<30;++i) if(block(1)<0) return 9;
+    if(block(1)<=.00001) return 10;
     std::cout<<"Tine tests passed\n";
 }

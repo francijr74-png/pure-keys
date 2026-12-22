@@ -29,10 +29,10 @@ public:
             d.delay=std::clamp(float(rate*ms[i]*.001),4.f,float(capacity-4));
             d.depth=std::min(float(rate*(.00024+.00005*i)),std::min(d.delay-2.f,capacity-2.f-d.delay));
             d.modStep=float((.071+.019*i)/rate);
-            d.feedback=float(std::exp(-6.907755*d.delay/(rate*5.7)));
+            d.feedback=float(std::exp(-6.907755*d.delay/(rate*3.0)));
         }
         pole=float(1-std::exp(-6.283185307179586*2800/rate));
-        tailLimit=float(13*rate);
+        tailLimit=float(5.5*rate);
         reset();
     }
     void reset() noexcept {
@@ -45,7 +45,7 @@ public:
     void process(float inL,float inR,float& wetL,float& wetR) noexcept {
         wetL=wetR=0;
         if(std::abs(inL)+std::abs(inR)>1e-6f)remaining=int(tailLimit);
-        else if(remaining>0)--remaining;
+        else if(remaining>0 && --remaining==0) { reset(); return; }
         if(remaining==0)return;
         float a[count]{};
         constexpr int signL[]={1,1,-1,-1,1,1,-1,-1};

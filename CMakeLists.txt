@@ -34,7 +34,7 @@ juce_add_plugin(PureKeys PRODUCT_NAME "Pure Keys" COMPANY_NAME "Pure Keys"
   ICON_BIG assets/pure-keys-icon.png
   BUNDLE_ID audio.purekeys.instrument PLUGIN_MANUFACTURER_CODE Pkey PLUGIN_CODE PkAl
   FORMATS ${formats} IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE)
-juce_add_binary_data(PianoArt SOURCES assets/grand.png assets/strings.png assets/midnight.png)
+juce_add_binary_data(PianoArt SOURCES assets/grand.png assets/strings.png assets/midnight.png assets/redstage.jpg)
 set_target_properties(PianoArt PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(PureKeys PRIVATE PianoArt)
 target_sources(PureKeys PRIVATE src/Instrument.cpp)

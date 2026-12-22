@@ -52,13 +52,13 @@ int main() {
         for(auto& x:f)x/=sum;
         pad.midi(0xb0,64,127);
         pad.midi(0x80,57,0);
-        for(int i=0;i<350;++i) if(block(1)<0) return 4;
-        if(block(1)<1) return 5;
-        pad.midi(0xb0,64,0);
-        for(int i=0;i<410;++i) if(block(1)<0) return 6;
-        if(pad.active()!=0 || block(1)<.0005) return 7; // audible room after voices release
-        for(int i=0;i<1400;++i) if(block(1)<0) return 15;
+        // Even while the piano sustain pedal stays depressed, released pad
+        // notes must fade. Reverb remains briefly audible, not sustained forever.
+        for(int i=0;i<215;++i) if(block(1)<0) return 4;
+        if(pad.active()!=0 || block(1)<.00001) return 5;
+        for(int i=0;i<600;++i) if(block(1)<0) return 15;
         if(block(1)>1e-5) return 16;
+        pad.midi(0xb0,64,0);
     }
     // Compare normalized harmonic signatures, independent of gain/reverb.
     double closest=2;
@@ -82,6 +82,17 @@ int main() {
         }
     }
     pad.prepare(48000);
+    // Duplicate note-ons and rapid repeated chords cannot accumulate pad voices.
+    for(int i=0;i<12;++i) {
+        for(int key:{60,64,67}) pad.midi(0x90,key,100);
+        if(pad.active()!=3) return 25;
+        block(1);
+    }
+    for(int key:{60,64,67}) pad.midi(0x80,key,0);
+    pad.midi(0xb0,64,127);
+    for(int i=0;i<220;++i) block(1);
+    if(pad.active()!=0) return 26;
+    pad.panic();
     pad.midi(0x90,60,100);
     for(int i=0;i<100;++i) if(block(0)!=0)return 20;
     for(int i=0;i<30;++i) if(block(1)<0)return 21;
@@ -106,5 +117,5 @@ int main() {
         room->reset();float l=1,r=1;room->process(0,0,l,r);
         if(l!=0||r!=0||room->active())return 19;
     }
-    std::cout<<"Pad tests passed: distinct spectra, stereo, sustain, voice exhaustion and diffuse room tail\\n";
+    std::cout<<"Pad tests passed: distinct spectra, stereo, pedal-independent release, repeated chords, voice exhaustion and diffuse room tail\\n";
 }
