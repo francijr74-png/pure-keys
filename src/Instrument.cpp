@@ -216,6 +216,28 @@ class Panel final : public AudioProcessorEditor, private Timer {
     }
     TextButton preview{"Play chord"}, stop{"All notes off"};
     Colour gold{0xffedca91}, muted{0xffb8b6b2}, ink{0xff171719};
+    // Cache an original procedural walnut veneer; no work on the audio thread.
+    static Image makeWood() {
+        Image image(Image::RGB,1000,632,true);
+        for (int y=0;y<632;++y) {
+            for (int x=0;x<1000;++x) {
+                const float u=float(x), v=float(y);
+                const float warp=v+8.f*std::sin(u*.008f+v*.013f)
+                    +3.f*std::sin(u*.021f+v*.032f);
+                const float rings=std::sin(warp*.23f+2.f*std::sin(warp*.037f));
+                const float fine=std::sin(warp*1.7f+std::sin(u*.035f));
+                const float pores=std::pow(.5f+.5f*std::sin(warp*2.8f),8.f);
+                const float shade=12.f*rings+5.f*fine-9.f*pores
+                    +7.f*std::sin(warp*.054f)+5.f*std::sin(u*.004f);
+                auto channel=[&](float base,float scale) {
+                    return uint8(jlimit(0,255,roundToInt(base+shade*scale)));
+                };
+                image.setPixelAt(x,y,Colour::fromRGB(channel(89,1.5f),channel(49,1.f),channel(27,.65f)));
+            }
+        }
+        return image;
+    }
+    const Image wood=makeWood();
     Image stringsArt=ImageCache::getFromMemory(BinaryData::strings_png,BinaryData::strings_pngSize);
     Image artwork = ImageCache::getFromMemory(BinaryData::grand_png,BinaryData::grand_pngSize);
     int countdown{}, active{};
@@ -305,6 +327,8 @@ public:
     }
     void paint(Graphics& g) override {
         g.fillAll(ink);
+        const bool wooden=shown>=5 && shown<11;
+        if (wooden) g.drawImageAt(wood,0,0);
         auto text = [&](String s,int x,int y,int w,float size,Colour colour) {
             g.setColour(colour);
             g.setFont(FontOptions(size));
@@ -325,8 +349,24 @@ public:
         g.restoreState();
         g.setGradientFill(ColourGradient(Colour(shown>=11 ? 0xff10243d : shown>=5 ? 0xff482b1c : 0xff151414),0,0,Colours::transparentBlack,590,0,false));
         g.fillRect(0,58,600,286);
+        if (wooden) {
+            g.saveState();
+            g.reduceClipRegion(0,58,430,286);
+            g.drawImageAt(wood,0,0);
+            g.setColour(Colours::black.withAlpha(.22f));
+            g.fillRect(0,58,430,286);
+            g.restoreState();
+        }
         g.setColour(ink);
         g.fillRect(0,344,1000,154);
+        if (wooden) {
+            g.saveState();
+            g.reduceClipRegion(0,344,1000,154);
+            g.drawImageAt(wood,0,0);
+            g.setColour(Colours::black.withAlpha(.18f));
+            g.fillRect(0,344,1000,154);
+            g.restoreState();
+        }
         g.setColour(Colour(shown>=11 ? 0xff7596b8 : shown>=5 ? 0xffa87549 : 0xff524637));
         g.drawHorizontalLine(344,0,1000);
         text(shown>=11 ? "W O R S H I P" : shown>=5 ? "O R C H E S T R A L" : "P I A N O",48,103,370,15,gold);
