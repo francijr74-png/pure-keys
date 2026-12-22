@@ -229,15 +229,15 @@ class Panel final : public AudioProcessorEditor, private Timer {
         const bool red=shown>=redStart;
         const bool worship=shown>=11 && !red;
         const bool orchestral=shown>=5 && shown<11;
-        gold=Colour(red ? 0xffead9d9 : worship ? 0xffa9d3f5 : orchestral ? 0xffe2b783 : 0xffedca91);
-        muted=Colour(red ? 0xffd9b7b9 : worship ? 0xffb9c9db : orchestral ? 0xffd6bda5 : 0xffb8b6b2);
-        ink=Colour(red ? 0xff50131a : worship ? 0xff10243d : orchestral ? 0xff482b1c : 0xff171719);
-        browser.setColour(ComboBox::backgroundColourId,Colour(red ? 0xff76212c : worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff272627));
+        gold=Colour(red ? 0xfff2e5e6 : worship ? 0xffa9d3f5 : orchestral ? 0xffe2b783 : 0xffedca91);
+        muted=Colour(red ? 0xfff0c9cc : worship ? 0xffb9c9db : orchestral ? 0xffd6bda5 : 0xffb8b6b2);
+        ink=Colour(red ? 0xff8f1724 : worship ? 0xff10243d : orchestral ? 0xff482b1c : 0xff171719);
+        browser.setColour(ComboBox::backgroundColourId,Colour(red ? 0xffad2333 : worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff272627));
         browser.setColour(ComboBox::arrowColourId,gold);
-        favorite.setColour(TextButton::buttonColourId,Colour(red ? 0xff76212c : worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff29292b));
+        favorite.setColour(TextButton::buttonColourId,Colour(red ? 0xffad2333 : worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff29292b));
         preview.setColour(TextButton::buttonColourId,gold);
         preview.setColour(TextButton::textColourOffId,ink);
-        stop.setColour(TextButton::buttonColourId,Colour(red ? 0xff76212c : worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff29292b));
+        stop.setColour(TextButton::buttonColourId,Colour(red ? 0xffad2333 : worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff29292b));
         keyboard.setColour(MidiKeyboardComponent::keyDownOverlayColourId,gold.withAlpha(.90f));
         knobs[3].setVisible(shown>=11 && patches[shown].parts.gain>0);
         resized();
@@ -385,6 +385,19 @@ public:
         const bool red=shown>=redStart;
         const bool electric=patches[shown].tineStyle>=0;
         const bool ambient=shown>=29 && shown<redStart;
+        auto redPanel=[&](int y,int height) {
+            ColourGradient finish(Colour(0xffca2639),0.f,float(y),Colour(0xff8c1422),0.f,float(y+height),false);
+            finish.addColour(.38,Colour(0xffb71d30));
+            g.setGradientFill(finish);
+            g.fillRect(0,y,1000,height);
+            // Fine, low-contrast horizontal brushing on the red metal shell.
+            for(int line=y+1;line<y+height;line+=2) {
+                const float alpha=.018f+.014f*std::sin(float(line)*.77f);
+                g.setColour(Colours::white.withAlpha(alpha));
+                g.drawHorizontalLine(line,0.f,1000.f);
+            }
+        };
+        if (red) redPanel(0,58);
         if (wooden) g.drawImageAt(wood,0,0);
         auto text = [&](String s,int x,int y,int w,float size,Colour colour) {
             g.setColour(colour);
@@ -404,10 +417,10 @@ public:
         g.reduceClipRegion(0,58,1000,286);
         if (!electric) g.drawImage(shown>=11 && shown<redStart && patches[shown].parts.piano ? midnightArt : !patches[shown].parts.piano ? stringsArt : artwork,Rectangle<float>(430,65,552,368));
         g.restoreState();
-        g.setGradientFill(ColourGradient(Colour(red ? 0xff50131a : shown>=11 ? 0xff10243d : shown>=5 ? 0xff482b1c : 0xff151414),0,0,Colours::transparentBlack,590,0,false));
+        g.setGradientFill(ColourGradient(Colour(red ? 0xff210b10 : shown>=11 ? 0xff10243d : shown>=5 ? 0xff482b1c : 0xff151414),0,0,Colours::transparentBlack,590,0,false));
         g.fillRect(0,58,600,286);
         if (electric) {
-            g.setGradientFill(ColourGradient(Colour(0xff761d28),430,58,Colour(0xff1a0b10),990,344,false));
+            g.setGradientFill(ColourGradient(Colour(0xffc31c30),430,58,Colour(0xff1a0b10),990,344,false));
             g.fillRect(430,58,570,286);
             g.setColour(gold.withAlpha(.7f));
             for(int i=0;i<15;++i) {
@@ -425,6 +438,7 @@ public:
         }
         g.setColour(ink);
         g.fillRect(0,344,1000,154);
+        if (red) redPanel(344,154);
         if (wooden) {
             g.saveState();
             g.reduceClipRegion(0,344,1000,154);
@@ -433,7 +447,7 @@ public:
             g.fillRect(0,344,1000,154);
             g.restoreState();
         }
-        g.setColour(Colour(red ? 0xffa84b57 : shown>=11 ? 0xff7596b8 : shown>=5 ? 0xffa87549 : 0xff524637));
+        g.setColour(Colour(red ? 0xffe45b68 : shown>=11 ? 0xff7596b8 : shown>=5 ? 0xffa87549 : 0xff524637));
         g.drawHorizontalLine(344,0,1000);
         text(red ? "R E D   S T A G E" : ambient ? "A M B I E N T   P A D S" : shown>=11 ? "W O R S H I P" : shown>=5 ? "O R C H E S T R A L" : "P I A N O",48,103,370,15,gold);
         g.setFont(FontOptions(Font::getDefaultSerifFontName(),shown>=13 ? 35.f : shown>=5 ? 46.f : 58.f,Font::plain));
@@ -450,7 +464,7 @@ public:
             g.setColour(gold);
             g.drawText(String(roundToInt(knobs[i].getValue()*100))+"%",x,452,152,24,Justification::centred);
         }
-        g.setColour(Colour(red ? 0xffad5963 : shown>=11 ? 0xff57718d : shown>=5 ? 0xff89532f : 0xff454346));
+        g.setColour(Colour(red ? 0xffd85c67 : shown>=11 ? 0xff57718d : shown>=5 ? 0xff89532f : 0xff454346));
         g.drawVerticalLine(773,369,463);
         text("VOICES",815,375,80,16,muted);
         text(String(active)+" / 128",890,375,92,17,gold);
