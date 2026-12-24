@@ -1,14 +1,16 @@
-name: macOS Monterey 12 Universal Release (Intel runner)
+name: macOS Monterey 12 Universal and ARM64
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  # Use the previously successful Monterey universal Intel runner alone.
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
+          - runner: macos-15
+            arch: arm64
+            label: monterey-arm64
           - runner: macos-15-intel
             arch: "x86_64;arm64"
             label: monterey-universal
@@ -23,11 +25,22 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: Capture editor and check live controls
         run: build/instrument_tests "$GITHUB_WORKSPACE/build/PureKeys_artefacts/Release/PureKeys.png"
+      - name: Ad hoc sign test bundles
+        run: |
+          cd build/PureKeys_artefacts/Release
+          for item in Standalone/*.app AU/*.component VST3/*.vst3; do
+            codesign --force --sign - "$item"
+            codesign --verify --strict "$item"
+          done
       - name: Validate Audio Unit
         run: |
           mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
           cp -R build/PureKeys_artefacts/Release/AU/*.component "$HOME/Library/Audio/Plug-Ins/Components/"
           killall -9 AudioComponentRegistrar || true
+          for attempt in {1..10}; do
+            if auval -a | grep 'aumu PkAl Pkey'; then break; fi
+            sleep 2
+          done
           auval -v aumu PkAl Pkey
       - name: Preserve bundle contents and permissions
         run: |
@@ -42,7 +55,7 @@ jobs:
             if [ "${{ matrix.label }}" = "monterey-universal" ]; then
               lipo "$binary" -verify_arch x86_64 arm64
             fi
-            otool -l "$binary" | awk '/ minos / {print; if ($2+0 > 12.0) bad=1; found=1} END {exit (bad || !found)}'
+            otool -arch all -l "$binary" | awk '/ minos / {print; if ($2+0 > 12.0) bad=1; found=1} END {exit (bad || !found)}'
           done
           tar -czf "$GITHUB_WORKSPACE/PureKeys-${{ matrix.label }}.tar.gz" Standalone AU VST3 PureKeys.png Install-Salamander.command Install-Upright.command THIRD_PARTY.md
       - uses: actions/upload-artifact@v4

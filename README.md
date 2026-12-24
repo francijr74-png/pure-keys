@@ -103,3 +103,14 @@ The six worship sounds are Glory Strings, Heaven Strings, Pure Grand + Strings, 
 **Blend** appears between Pad and Volume on worship presets. At 0% the recorded strings fade out, leaving piano or pad and any remaining reverb tail. At 50% you hear the preset's original balance. At 100% the string gain doubles relative to that balance. Double-click to reset. The knob works on sustained notes, supports automation, stays set between worship presets and saves with the instance. Pad is independent. With a strings-and-pad preset, setting both Blend and Pad to zero leaves no new sound.
 
 For a full library check, pass a fifth argument to instrument_tests after the two PNG/WAV pairs. Use an absolute output directory for the 12 combination renders and three editor snapshots. Existing files with those names will be overwritten.
+
+### MIDI Learn
+
+Connect an Akai or another controller set to send absolute 7-bit CC values. In a DAW, route notes and CC messages to the instrument. Some hosts consume CCs for their own control surfaces.
+
+1. Open **MIDI Learn** and choose Piano, Strings, Pad, Tone, Reverb, Delay or Master.
+2. Move one hardware knob or fader. The next CC sets the channel and number. Sustain (64) and channel mode messages (120–127) stay reserved.
+3. Move through the displayed value to pick it up. This prevents the first movement from jumping to a different level. Pick up again after a preset or automation changes the value.
+4. Reopen the menu to see assignments, cancel learning or unlearn a control. Learning an existing channel and CC moves it to the new control.
+
+Assignments survive a normal standalone quit. Plug-ins store them per instance in the saved host project. Older sessions start unmapped with Delay at zero. Delay adds a 375 ms stereo echo before Master. Set Delay to zero for the original dry and reverb paths.

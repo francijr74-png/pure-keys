@@ -5,6 +5,8 @@
 using namespace juce;
 #define CHECK(x) do { if (!(x)) { std::cerr << "Failed line " << __LINE__ << " " #x << '\n'; return 1; } } while(false)
 
+void pureKeysArmLearn(AudioProcessor&,int);
+
 int main(int argc, char** argv) {
     ScopedJuceInitialiser_GUI init;
     TemporaryFile temp;
@@ -95,6 +97,50 @@ int main(int argc, char** argv) {
     p->getParameters()[0]->setValueNotifyingHost(0);
     p->setStateInformation(state.getData(),int(state.getSize()));
     CHECK(std::abs(p->getParameters()[0]->getValue()-.7f)<.0001f);
+    // A held note survives CC capture. Recreate the processor from host state.
+    auto cc=[&](int channel,int value) {
+        midi.addEvent(MidiMessage::controllerEvent(channel,21,value),32);
+        p->processBlock(audio,midi);
+    };
+    pureKeysArmLearn(*p,0);
+    midi.addEvent(MidiMessage::noteOn(1,60,.7f),0);
+    cc(3,0);
+    CHECK(audio.getMagnitude(32,480)>0);
+    MemoryBlock mapped;
+    p->getStateInformation(mapped);
+    p->releaseResources();
+    p.reset(createPluginFilter());
+    p->setStateInformation(mapped.getData(),int(mapped.getSize()));
+    p->prepareToPlay(48000,512);
+    cc(2,89);
+    cc(3,0);
+    CHECK(p->getParameters()[0]->getValue()==.7f);
+    cc(3,89);
+    cc(3,105);
+    CHECK(std::abs(p->getParameters()[0]->getValue()-.83f)<.0001f);
+    cc(3,127);
+    CHECK(p->getParameters()[0]->getValue()==1.f);
+    p->setStateInformation(state.getData(),36);
+    cc(3,89);
+    cc(3,105);
+    CHECK(p->getParameters()[0]->getValue()==.7f);
+    CHECK(p->getParameters()[6]->getValue()==0);
+    // Introduce the pad under a held note with piano muted, then fade it out.
+    p->getParameters()[5]->setValueNotifyingHost(0);
+    p->getParameters()[2]->setValueNotifyingHost(0);
+    p->prepareToPlay(48000,512);
+    pureKeysArmLearn(*p,3);
+    midi.addEvent(MidiMessage::noteOn(1,60,.75f),0);
+    cc(3,0);
+    cc(3,0);
+    cc(3,127);
+    for(int i=0;i<100;++i) p->processBlock(audio,midi);
+    CHECK(audio.getMagnitude(0,512)>.00001f);
+    cc(3,0);
+    for(int i=0;i<200;++i) p->processBlock(audio,midi);
+    CHECK(audio.getMagnitude(0,512)<.00001f);
+    p->setStateInformation(state.getData(),int(state.getSize()));
+    p->prepareToPlay(48000,512);
     if (argc>=2) {
         std::unique_ptr<AudioProcessorEditor> editor(p->createEditor());
         auto image=editor->createComponentSnapshot(editor->getLocalBounds());
@@ -116,7 +162,17 @@ int main(int argc, char** argv) {
         }
         CHECK(preview && stop && presets && favorite);
         CHECK(presets->getNumItems()==49);
-        CHECK(p->getParameters().size()==6);
+        const auto stringsPath=SystemStats::getEnvironmentVariable("PURE_KEYS_STRINGS_SCREENSHOT","");
+        if(stringsPath.isNotEmpty()) {
+            CHECK(presets->isItemEnabled(6));
+            presets->setSelectedId(6,sendNotificationSync);
+            FileOutputStream shot{File(stringsPath)};
+            CHECK(shot.openedOk() && shot.setPosition(0));
+            shot.truncate();
+            CHECK(PNGImageFormat().writeImageToStream(editor->createComponentSnapshot(editor->getLocalBounds()),shot));
+            presets->setSelectedId(1,sendNotificationSync);
+        }
+        CHECK(p->getParameters().size()==7);
         CHECK(p->getParameters()[4]->getName(32)=="Strings");
         CHECK(p->getParameters()[5]->getName(32)=="Piano");
         presets->setSelectedId(1,sendNotificationSync);

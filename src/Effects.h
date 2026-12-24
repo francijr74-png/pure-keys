@@ -4,7 +4,9 @@
 struct Effects {
     using Convolver=juce::dsp::Convolution;
     Convolver room{Convolver::NonUniform{512}};
-    juce::SmoothedValue<float> tone,wet,level;
+    juce::SmoothedValue<float> tone,wet,level,echo;
+    juce::AudioBuffer<float> history;
+    int head{}, filled{};
 
     // Parallel constant-Q bands. Vary only their gains during program changes.
     struct Band {
@@ -39,8 +41,12 @@ struct Effects {
         for (auto& band:bands)
             for (int ch=0;ch<2;++ch) band.x[ch]=band.y[ch]=0;
         room.reset();
+        head=filled=0;
     }
-    void prepare(double rate,float t,float w,float gain) {
+    void prepare(double rate,float t,float w,float gain,float delay=0) {
+        history.setSize(2,std::max(1,int(rate*.375)));
+        echo.reset(rate,.04);
+        echo.setCurrentAndTargetValue(delay);
         // Deterministic stereo model of a concert hall, with sparse early
         // reflections and a diffuse, progressively darker late field.
         juce::AudioBuffer<float> ir(2,int(rate*2.6));
@@ -74,7 +80,11 @@ struct Effects {
         level.setCurrentAndTargetValue(gain);
         reset();
     }
-    void process(float* left,float* right,int frames,float t,float w,float gain) noexcept {
+    void process(float* left,float* right,int frames,float t,float w,float gain,float delay=0) noexcept {
+        echo.setTargetValue(delay);
+        auto* dl=history.getWritePointer(0);
+        auto* dr=history.getWritePointer(1);
+        const int length=history.getNumSamples();
         tone.setTargetValue(t);
         wet.setTargetValue(w);
         level.setTargetValue(gain);
@@ -99,8 +109,15 @@ struct Effects {
             room.process(juce::dsp::ProcessContextReplacing<float>(block));
             for (int i=0;i<count;++i) {
                 float mix=wet.getNextValue(), master=level.getNextValue();
-                left[base+i]=(left[base+i]+mix*l[i])*master;
-                right[base+i]=(right[base+i]+mix*r[i])*master;
+                const float amount=echo.getNextValue();
+                const float a=filled==length ? dl[head] : 0.f;
+                const float b=filled==length ? dr[head] : 0.f;
+                dl[head]=amount*left[base+i]+.32f*b;
+                dr[head]=amount*right[base+i]+.32f*a;
+                filled=std::min(length,filled+1);
+                if(++head==length) head=0;
+                left[base+i]=(left[base+i]+mix*l[i]+.48f*amount*a)*master;
+                right[base+i]=(right[base+i]+mix*r[i]+.48f*amount*b)*master;
             }
         }
     }
