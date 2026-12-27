@@ -27,3 +27,9 @@ Use the keyboard arrows to reach the full pitch range. Hide keys releases screen
 ## Device validation still required
 
 Check touch chords and simultaneous knob movement, both landscape orientations, background playback, interruptions, audio route changes and recovery. Measure launch time, peak memory, CPU, latency and dropouts with sustained worship layers at 44.1 and 48 kHz. Check the default 128-voice pool under load before relying on this for live performance.
+
+## Fast local preview on an Apple Silicon Mac
+
+Install full Xcode and an iOS 16 or later simulator runtime, then open Xcode once. Ensure an iPad simulator exists under Window → Devices and Simulators. Unzip the source and run `bash Start-iPad.command` from the extracted folder. The launcher downloads and checks CMake and JUCE locally, compiles for the simulator and launches the app. Rotate the simulator to landscape if needed.
+
+The launcher copies missing sample folders from ~/Music/Pure Keys into the simulator, which takes extra disk space. It works without any libraries using the synthetic fixture. To configure the project for a connected iPad instead, run `bash Start-iPad.command device`, then select your signing team and iPad in Xcode. A simulator cannot establish real-world MIDI or audio latency.
