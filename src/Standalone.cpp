@@ -3,6 +3,10 @@
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #include "MidiAutoConnect.h"
 #include <functional>
+#if JUCE_IOS
+#include "Bank.h"
+#include <future>
+#endif
 
 // Defined in the shared instrument. Only requests an atomic panic; audio
 // engine and effects are reset at the start of the next render block.
@@ -26,7 +30,26 @@ class PureKeysStandalone final : public JUCEApplication, private Timer {
             false,String{},nullptr,Array<StandalonePluginHolder::PluginInOuts>{},false);
     }
 
+   #if JUCE_IOS
+    // Keep the decoded banks alive until the processor acquires the weak cache.
+    using Banks=std::array<std::shared_ptr<const pure::Bank>,3>;
+    std::future<Banks> loading;
+    Label splash;
+    void suspended() override {
+        if(auto* h=holder()) h->savePluginState();
+        properties.saveIfNeeded();
+    }
+   #endif
     void timerCallback() override {
+       #if JUCE_IOS
+        if(loading.valid()) {
+            if(loading.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
+            auto banks=loading.get();
+            startInstrument();
+            splash.removeFromDesktop();
+            return;
+        }
+       #endif
         auto* h=holder();
         if(!h)return;
         auto& manager=h->deviceManager;
@@ -73,6 +96,27 @@ public:
     bool moreThanOneInstanceAllowed() override {return true;}
     void anotherInstanceStarted(const String&) override {}
     void initialise(const String&) override {
+       #if JUCE_IOS
+        splash.setText("P U R E   K E Y S     /     Loading instruments...",dontSendNotification);
+        splash.setJustificationType(Justification::centred);
+        splash.setColour(Label::backgroundColourId,Colour(0xff171719));
+        splash.setColour(Label::textColourId,Colour(0xffedca91));
+        splash.setBounds(Desktop::getInstance().getDisplays().getTotalBounds(true));
+        splash.addToDesktop(0);
+        splash.setVisible(true);
+        loading=std::async(std::launch::async,[]{
+            const auto docs=File::getSpecialLocation(File::userDocumentsDirectory);
+            const auto instructions=docs.getChildFile("Library instructions.txt");
+            if(!instructions.exists()) instructions.replaceWithText(
+                "Copy Samples, Pure Strings and Pure Upright folders here. Reopen Pure Keys after copying.");
+            return Banks{pure::library(),pure::library(true),pure::library(false,true)};
+        });
+        startTimer(100);
+       #else
+        startInstrument();
+       #endif
+    }
+    void startInstrument() {
         if(Desktop::getInstance().getDisplays().displays.isEmpty())
             headless=makeHolder();
         else {

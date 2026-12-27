@@ -11,7 +11,7 @@ inline int rootOf(const juce::String& name) {
     return -1;
 }
 
-inline Bank load(const juce::File& folder,bool strings=false,bool upright=false) {
+inline Bank load(const juce::File& folder,bool strings=false,bool upright=false,bool compactPiano=false) {
     Bank bank;
     juce::WavAudioFormat wav;
     juce::FlacAudioFormat flac;
@@ -19,6 +19,8 @@ inline Bank load(const juce::File& folder,bool strings=false,bool upright=false)
     int attacks=0;
     auto files=folder.findChildFiles(juce::File::findFiles,false,"*.flac;*.wav");
     files.sort();
+    // Do not thin sparse user banks or change their pitch coverage.
+    compactPiano=compactPiano && files.size()>=480 && folder.getChildFile("rel1.flac").existsAsFile();
     for (auto file : files) {
         auto name=file.getFileNameWithoutExtension();
         Sample s{};
@@ -58,6 +60,11 @@ inline Bank load(const juce::File& folder,bool strings=false,bool upright=false)
             if (s.layer<1 || s.layer>16 || suffix!=juce::String(s.layer)) continue;
         }
         if (s.root<21) continue;
+        // Keep both dynamic extremes and all release, resonance and pedal recordings.
+        if (compactPiano && !upright && !strings && s.kind==Sample::Kind::attack) {
+            const bool keep=s.layer<=8 ? s.layer%2==1 : s.layer%2==0;
+            if (!keep) continue;
+        }
         auto input=file.createInputStream();
         if (!input) return {};
         juce::AudioFormat* format=&wav;
@@ -101,9 +108,15 @@ inline std::shared_ptr<const Bank> library(bool strings=false,bool upright=false
     const int slot=upright?2:strings?1:0;
     if (auto existing=cache[slot].lock()) return existing;
     auto path=juce::SystemStats::getEnvironmentVariable(upright ? "PURE_KEYS_UPRIGHT" : strings ? "PURE_KEYS_STRINGS" : "PURE_KEYS_SAMPLES",{});
-    auto folder=path.isEmpty() ? juce::File::getSpecialLocation(juce::File::userMusicDirectory)
-        .getChildFile(upright ? "Pure Keys/Pure Upright" : strings ? "Pure Keys/Pure Strings" : "Pure Keys/Samples") : juce::File(path);
-    auto result=std::make_shared<const Bank>(load(folder,strings,upright));
+   #if JUCE_IOS
+    const auto base=juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
+    const bool compactPiano=juce::SystemStats::getMemorySizeInMegabytes()<5500;
+   #else
+    const auto base=juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("Pure Keys");
+    constexpr bool compactPiano=false;
+   #endif
+    auto folder=path.isEmpty() ? base.getChildFile(upright ? "Pure Upright" : strings ? "Pure Strings" : "Samples") : juce::File(path);
+    auto result=std::make_shared<const Bank>(load(folder,strings,upright,compactPiano));
     cache[slot]=result;
     return result;
 }

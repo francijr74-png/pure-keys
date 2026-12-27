@@ -114,3 +114,7 @@ Connect an Akai or another controller set to send absolute 7-bit CC values. In a
 4. Reopen the menu to see assignments, cancel learning or unlearn a control. Learning an existing channel and CC moves it to the new control.
 
 Assignments survive a normal standalone quit. Plug-ins store them per instance in the saved host project. Older sessions start unmapped with Delay at zero. Delay adds a 375 ms stereo echo before Master. Set Delay to zero for the original dry and reverb paths.
+
+## iPad standalone alpha
+
+See the [iPad setup and testing guide](docs/iPad.md) for Xcode, signing, sample installation and device checks.

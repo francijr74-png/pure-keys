@@ -1,3 +1,4 @@
+#include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Bank.h"
 #include <iostream>
@@ -5,6 +6,7 @@
 using namespace juce;
 #define CHECK(x) do { if (!(x)) { std::cerr << "Failed line " << __LINE__ << " " #x << '\n'; return 1; } } while(false)
 
+AudioProcessorEditor* pureKeysTabletPreview(AudioProcessor&);
 void pureKeysArmLearn(AudioProcessor&,int);
 
 int main(int argc, char** argv) {
@@ -41,6 +43,21 @@ int main(int argc, char** argv) {
 
     std::unique_ptr<AudioProcessor> p(createPluginFilter());
     if (SystemStats::getEnvironmentVariable("PURE_KEYS_VERIFY","")=="1") {
+        const auto folder=SystemStats::getEnvironmentVariable("PURE_KEYS_SAMPLES","");
+        if(folder.isNotEmpty()) {
+            auto compact=pure::load(File(folder),false,false,true);
+            CHECK(compact.size()==401);
+            size_t total=0;
+            for(auto& s:compact) total+=s.blocks.size()*sizeof(pure::Sample::Block);
+            std::cout<<"Compact bank bytes "<<total<<"\n";
+            CHECK(total<700ULL*1024*1024);
+            e.prepare(compact,48000,1);
+            for(int note=21;note<=108;++note) {
+                e.panic();
+                e.midi(144,note,100);
+                CHECK(e.active()>0);
+            }
+        }
         auto samples=pure::library();
         int counts[5]{};
         for (auto& sample:*samples) ++counts[int(sample.kind)];
@@ -141,6 +158,36 @@ int main(int argc, char** argv) {
     CHECK(audio.getMagnitude(0,512)<.00001f);
     p->setStateInformation(state.getData(),int(state.getSize()));
     p->prepareToPlay(48000,512);
+    if(argc>=2) {
+        std::unique_ptr<AudioProcessorEditor> tablet(pureKeysTabletPreview(*p));
+        auto* panel=tablet->getChildComponent(0);
+        TextButton* toggle=nullptr;
+        MidiKeyboardComponent* keys=nullptr;
+        for(auto* child:panel->getChildren()) {
+            if(auto* b=dynamic_cast<TextButton*>(child); b && b->getButtonText()=="Hide keys") toggle=b;
+            if(auto* k=dynamic_cast<MidiKeyboardComponent*>(child)) keys=k;
+        }
+        CHECK(toggle && keys && keys->getKeyWidth()==36);
+        for(auto size:{Point<int>(1024,768),Point<int>(1194,834),Point<int>(1366,1024)}) {
+            tablet->setSize(size.x,size.y);
+            for(auto* child:panel->getChildren()) {
+                if(!child->isVisible()) continue;
+                auto bounds=tablet->getLocalArea(child,child->getLocalBounds());
+                CHECK(tablet->getLocalBounds().contains(bounds) && bounds.getHeight()>=44);
+            }
+        }
+        toggle->onClick();
+        CHECK(!keys->isVisible());
+        toggle->onClick();
+        CHECK(keys->isVisible());
+        const auto path=SystemStats::getEnvironmentVariable("PURE_KEYS_TABLET_SCREENSHOT","");
+        if(path.isNotEmpty()) {
+            FileOutputStream shot{File(path)};
+            CHECK(shot.openedOk() && shot.setPosition(0));
+            shot.truncate();
+            CHECK(PNGImageFormat().writeImageToStream(tablet->createComponentSnapshot(tablet->getLocalBounds()),shot));
+        }
+    }
     if (argc>=2) {
         std::unique_ptr<AudioProcessorEditor> editor(p->createEditor());
         auto image=editor->createComponentSnapshot(editor->getLocalBounds());
@@ -152,7 +199,7 @@ int main(int argc, char** argv) {
         TextButton* favorite=nullptr;
         TextButton* preview=nullptr;
         TextButton* stop=nullptr;
-        for (auto* child : editor->getChildren()) {
+        for (auto* child : editor->getChildComponent(0)->getChildren()) {
             if (auto* list=dynamic_cast<ComboBox*>(child)) presets=list;
             if (auto* button=dynamic_cast<TextButton*>(child)) {
                 if (button->getButtonText()=="Favorite") favorite=button;
@@ -304,7 +351,7 @@ int main(int argc, char** argv) {
                 auto name=presets->getText();
                 CHECK(name.isNotEmpty());
                 bool stringsEnabled=false;
-                for (auto* child:editor->getChildren())
+                for (auto* child:editor->getChildComponent(0)->getChildren())
                     if (child->getName()=="Strings") stringsEnabled=child->isVisible() && child->isEnabled();
                 CHECK(stringsEnabled);
                 if (id==11 || id==15 || id==16) {

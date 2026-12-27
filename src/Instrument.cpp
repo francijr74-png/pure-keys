@@ -284,7 +284,9 @@ void pureKeysArmLearn(AudioProcessor& processor,int index) {
     static_cast<Piano&>(processor).learn.arm(index);
 }
 
-class Panel final : public AudioProcessorEditor, private Timer {
+class Panel final : public Component, private Timer {
+    const bool tablet;
+    TextButton toggleKeys{"Hide keys"};
     Piano& piano;
     MidiKeyboardComponent keyboard;
     KnobLook knobLook;
@@ -334,6 +336,8 @@ class Panel final : public AudioProcessorEditor, private Timer {
         preview.setColour(TextButton::textColourOffId,ink);
         stop.setColour(TextButton::buttonColourId,Colour(red ? 0xffad2333 : worship ? 0xff24476b : orchestral ? 0xff68432d : 0xff29292b));
         keyboard.setColour(MidiKeyboardComponent::keyDownOverlayColourId,gold.withAlpha(.90f));
+        keyboard.setColour(MidiKeyboardComponent::upDownButtonBackgroundColourId,Colour(0xff29292b));
+        keyboard.setColour(MidiKeyboardComponent::upDownButtonArrowColourId,gold);
         knobs[3].setEnabled(patches[shown].parts.gain>0);
         knobs[5].setEnabled(patches[shown].parts.piano || patches[shown].tineStyle>=0);
         resized();
@@ -412,11 +416,22 @@ class Panel final : public AudioProcessorEditor, private Timer {
         }
     }
 public:
-    explicit Panel(Piano& p) : AudioProcessorEditor(p), piano(p),
+    explicit Panel(Piano& p,bool touch) : tablet(touch), piano(p),
         keyboard(p.keyboard,MidiKeyboardComponent::horizontalKeyboard) {
         keyboard.setAvailableRange(21,108);
-        keyboard.setScrollButtonsVisible(false);
-        keyboard.setKeyWidth(18);
+        keyboard.setScrollButtonsVisible(tablet);
+        keyboard.setKeyWidth(tablet ? 36 : 18);
+        if(tablet) {
+            keyboard.setScrollButtonWidth(52);
+            toggleKeys.setColour(TextButton::buttonColourId,Colour(0xff29292b));
+            addAndMakeVisible(toggleKeys);
+            toggleKeys.onClick=[this]{
+                piano.keyboard.allNotesOff(0);
+                keyboard.setVisible(!keyboard.isVisible());
+                toggleKeys.setButtonText(keyboard.isVisible() ? "Hide keys" : "Show keys");
+                repaint();
+            };
+        }
         keyboard.setOctaveForMiddleC(4);
         keyboard.setColour(MidiKeyboardComponent::whiteNoteColourId,Colour(0xfff3eee4));
         keyboard.setColour(MidiKeyboardComponent::blackNoteColourId,Colour(0xff141416));
@@ -467,6 +482,7 @@ public:
         addChildComponent(audioSettings);
         addAndMakeVisible(keyboard);
         setSize(1000,632);
+        if(tablet) keyboard.setLowestVisibleKey(48);
         startTimerHz(20);
     }
     ~Panel() override {
@@ -475,13 +491,19 @@ public:
         piano.keyboard.allNotesOff(0);
     }
     void resized() override {
-        keyboard.setBounds(32,498,936,108);
+        keyboard.setBounds(32,498,936,getHeight()-524);
+        if(tablet) toggleKeys.setBounds(814,5,150,48);
         preview.setBounds(48,265,132,38);
         stop.setBounds(815,422,145,36);
         browser.setBounds(372,12,256,34);
         favorite.setBounds(190,265,122,38);
         audioSettings.setBounds(815,265,145,38);
         learnButton.setBounds(645,12,144,34);
+        if(tablet) {
+            for(Component* control : std::array<Component*,6>{&preview,&stop,&browser,&favorite,&audioSettings,&learnButton})
+                control->setBounds(control->getBounds().withSizeKeepingCentre(control->getWidth(),48));
+            browser.setBounds(280,5,348,48);
+        }
         // Dedicated mixer: piano, strings, pad followed by tone, reverb and master.
         constexpr int order[]={3,4,2,1,6,0,5};
         for (int i=0;i<7;++i) {
@@ -519,7 +541,7 @@ public:
             g.fillRoundedRectangle(33.f+i*6,29-h/2,3,h,1.5f);
         }
         text("P U R E   K E Y S",78,17,245,19,gold);
-        text("STUDIO   /   WORSHIP",803,17,180,15,muted);
+        if(!tablet) text("STUDIO   /   WORSHIP",803,17,180,15,muted);
         g.setColour(Colours::black);
         g.fillRect(0,58,1000,286);
         g.saveState();
@@ -567,11 +589,48 @@ public:
         }
         g.setColour(Colour(red ? 0xffd85c67 : shown>=11 ? 0xff57718d : shown>=5 ? 0xff89532f : 0xff454346));
         g.drawVerticalLine(773,369,463);
+        if(tablet && !keyboard.isVisible())
+            text("External MIDI    /    Tap Show keys to play on screen",48,535,860,18,muted);
         text("VOICES",815,375,80,16,muted);
         text(String(active),890,375,92,17,gold);
     }
 };
-AudioProcessorEditor* Piano::createEditor() { return new Panel(*this); }
+class Editor final : public AudioProcessorEditor {
+    const bool tablet;
+    Panel panel;
+public:
+    Editor(Piano& piano,bool touch) : AudioProcessorEditor(piano),tablet(touch),panel(piano,touch) {
+        addAndMakeVisible(panel);
+        if(tablet) setResizable(true,false);
+        setSize(1000,632);
+    }
+    void paint(Graphics& g) override { g.fillAll(Colour(0xff171719)); }
+    void resized() override {
+        auto area=getLocalBounds();
+       #if JUCE_IOS
+        if(auto* display=Desktop::getInstance().getDisplays().getDisplayForRect(getScreenBounds()))
+            area=display->safeAreaInsets.subtractedFrom(area);
+       #endif
+        if(area.isEmpty()) return;
+        const float zoom=std::min(area.getWidth()/1000.f,area.getHeight()/632.f);
+        const int h=tablet ? int(area.getHeight()/zoom) : 632;
+        panel.setSize(1000,h);
+        panel.setTransform(AffineTransform::scale(zoom).translated(
+            area.getCentreX()-500*zoom,area.getCentreY()-h*zoom*.5f));
+    }
+};
+AudioProcessorEditor* Piano::createEditor() {
+   #if JUCE_IOS
+    return new Editor(*this,true);
+   #else
+    return new Editor(*this,false);
+   #endif
+}
+#if ! JUCE_IOS
+AudioProcessorEditor* pureKeysTabletPreview(AudioProcessor& processor) {
+    return new Editor(static_cast<Piano&>(processor),true);
+}
+#endif
 AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new Piano; }
 
 // Called only by the standalone message thread on controller removal.

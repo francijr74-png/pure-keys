@@ -1,5 +1,9 @@
 name: macOS Monterey 12 Universal and ARM64
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches-ignore: [ipad-alpha]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

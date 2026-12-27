@@ -1,0 +1,28 @@
+name: iPad standalone alpha
+on:
+  push:
+    branches: [ipad-alpha]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipad:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure iPadOS
+        run: bash scripts/configure-ipad.sh
+      - name: Compile unsigned device build
+        run: cmake --build build-ipad --config Release --target PureKeys_Standalone --parallel 3 -- CODE_SIGNING_ALLOWED=NO
+      - name: Verify device bundle
+        run: |
+          app=$(find build-ipad -type d -name 'Pure Keys.app' -print -quit)
+          test -n "$app"
+          lipo "$app/Pure Keys" -verify_arch arm64
+          test "$(plutil -extract UIDeviceFamily.0 raw "$app/Info.plist")" = 2
+          test "$(plutil -extract UIFileSharingEnabled raw "$app/Info.plist")" = true
+          ditto -c -k --keepParent "$app" PureKeys-iPad-unsigned.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PureKeys-iPad-unsigned
+          path: PureKeys-iPad-unsigned.zip
